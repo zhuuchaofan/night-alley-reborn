@@ -28,6 +28,7 @@ export interface EnemyEntity {
   affixTag?: PixelText;
   affixAura?: Phaser.GameObjects.Rectangle;
   wispAuraTimerMs: number;
+  hasHitThisAttack: boolean;
 }
 
 export function enemyTexKey(e: EnemyEntity, state: 'idle' | 'windup' | 'atk' | 'hurt'): string {
@@ -78,7 +79,7 @@ export function spawnEnemyEntity(
     .setOrigin(0, 0.5)
     .setDepth(51);
 
-  const telegraphTag = makePixelText(scene, x, y - cfg.height / 2 - 22, '', 11, PALETTE.LAMP_AMBER).setDepth(52);
+  const telegraphTag = makePixelText(scene, x, y - cfg.height / 2 - 24, '', 12, PALETTE.LAMP_AMBER).setDepth(52);
   let affixTag: PixelText | undefined;
   let affixAura: Phaser.GameObjects.Rectangle | undefined;
   if (isElite && affix) {
@@ -124,6 +125,7 @@ export function spawnEnemyEntity(
     affixTag,
     affixAura,
     wispAuraTimerMs: 2200,
+    hasHitThisAttack: false,
   };
 }
 
@@ -189,6 +191,7 @@ export function updateEnemyEntity(
     if (e.stateTimerMs <= 0) {
       e.state = 'attack';
       e.stateTimerMs = e.config.attackDurationMs;
+      e.hasHitThisAttack = false;
       e.sprite.setTexture(enemyTexKey(e, 'atk'));
       e.telegraphTag.setText('');
       performEnemyAttack(e, dx, dy, cb);
@@ -197,8 +200,9 @@ export function updateEnemyEntity(
   }
 
   if (e.state === 'attack') {
-    if (e.id === 'wandering_spirit' || e.id === 'tongue_ghoul' || e.isBoss) {
+    if (!e.hasHitThisAttack && (e.id === 'wandering_spirit' || e.id === 'tongue_ghoul' || e.isBoss)) {
       if (Math.abs(dx) < e.config.width * 0.8 + 14 && Math.abs(dy) < e.config.height * 0.7) {
+        e.hasHitThisAttack = true;
         cb.onMeleeHitPlayer(e.damage, e.sprite.x);
       }
     }
@@ -228,7 +232,7 @@ export function updateEnemyEntity(
     e.state = 'windup';
     e.stateTimerMs = Math.round(e.config.windupMs * windupMult);
     e.sprite.setTexture(enemyTexKey(e, 'windup'));
-    e.telegraphTag.setText(e.isBoss ? '! 杀招蓄力 !' : '! 蓄力 !');
+    e.telegraphTag.setText(e.isBoss ? '!! 杀招蓄力 !!' : '!! 蓄力攻击 !!');
     body.setVelocityX(0);
     return;
   }

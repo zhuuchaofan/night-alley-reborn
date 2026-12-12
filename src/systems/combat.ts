@@ -58,7 +58,8 @@ export function getSkillCooldownMs(weaponId: WeaponId, stats: RunStats): number 
 
 export function calculateEnemyScale(layer: number, isElite: boolean, isBoss: boolean): { hpMult: number; dmgMult: number } {
   const layerHp = 1 + layer * 0.14;
-  const layerDmg = 1 + layer * 0.08;
+  // 前两层（layer 0、1）降低敌人伤害，提升新手容错
+  const layerDmg = layer === 0 ? 0.65 : layer === 1 ? 0.82 : 1 + (layer - 1) * 0.09;
   if (isBoss) {
     return { hpMult: 1, dmgMult: 1 };
   }

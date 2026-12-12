@@ -108,9 +108,23 @@ export class MapScene extends Phaser.Scene {
       this.add.rectangle(x - 14, y - 14, 4, 4, hexToInt(borderCol));
       this.add.rectangle(x + 14, y - 14, 4, 4, hexToInt(borderCol));
 
+      // 难度星级与奖励标注
+      const stars =
+        n.type === 'boss'
+          ? '★★★★'
+          : n.type === 'elite'
+            ? '★★★'
+            : n.type === 'combat'
+              ? n.layer >= 3
+                ? '★★'
+                : '★'
+              : '安全';
+      const starCol = n.type === 'boss' || n.type === 'elite' ? PALETTE.VERMILION : n.type === 'combat' ? PALETTE.LAMP_AMBER : PALETTE.SPIRIT_GLOW;
+      makePixelText(this, x, y - 26, stars, 10, starCol);
+
       makePixelText(this, x, y - 5, NODE_LABEL[n.type], 13, PALETTE.BONE_WHITE);
       const hintShort = n.type === 'boss' ? '首领' : n.type === 'elite' ? '高阶' : n.type === 'shop' ? '商店' : n.type === 'rest' ? '回血' : n.type === 'event' ? '奇遇' : '强化';
-      makePixelText(this, x, y + 10, hintShort, 9, PALETTE.PAPER_CREAM);
+      makePixelText(this, x, y + 10, hintShort, 10, PALETTE.PAPER_CREAM);
 
       if (isNext) {
         box.setInteractive({ useHandCursor: true });

@@ -212,7 +212,8 @@ function generateEnemyTextures(scene: Phaser.Scene): void {
     const glow = hurt ? PALETTE.BONE_WHITE : state === 'windup' ? PALETTE.LAMP_AMBER : PALETTE.SPIRIT_GLOW;
     const dark = hurt ? PALETTE.CRIMSON_DARK : PALETTE.SPIRIT_DARK;
 
-    // 飘逸鬼发与头部轮廓
+    // 飘逸鬼发与头部轮廓（加亮青描边以防融入暗背景）
+    px(11, 3, 22, 20, PALETTE.SPIRIT_DARK);
     px(12, 4, 20, 18, PALETTE.INK_BLACK);
     px(14, 6, 16, 14, main);
     px(14, 6, 8, 10, glow);
@@ -288,17 +289,19 @@ function generateEnemyTextures(scene: Phaser.Scene): void {
     const skin = hurt ? PALETTE.VERMILION : state === 'windup' ? PALETTE.ELITE_VIOLET : PALETTE.BRICK_MID;
     const hi = hurt ? PALETTE.BONE_WHITE : PALETTE.STONE_PALE;
 
-    // 乱发与佝偻头
+    // 乱发与佝偻头（加亮轮廓防融入暗景）
+    px(11, 5, 24, 20, PALETTE.STONE_PALE);
     px(12, 6, 22, 18, PALETTE.INK_BLACK);
     px(14, 8, 18, 14, skin);
     px(14, 8, 9, 10, hi);
-    px(11, 5, 6, 7, PALETTE.ROOF_DARK);
-    px(25, 4, 7, 6, PALETTE.ROOF_DARK);
+    px(11, 5, 6, 7, PALETTE.ROOF_LIGHT);
+    px(25, 4, 7, 6, PALETTE.ROOF_LIGHT);
     // 血红双目
     px(17, 13, 4, 4, state === 'windup' ? PALETTE.LAMP_AMBER : PALETTE.VERMILION);
     px(25, 13, 4, 4, state === 'windup' ? PALETTE.LAMP_AMBER : PALETTE.VERMILION);
 
-    // 佝偻躯干与利爪
+    // 佝偻躯干与利爪（加高光轮廓边）
+    px(9, 21, 26, 24, PALETTE.STONE_PALE);
     px(10, 22, 24, 22, PALETTE.INK_BLACK);
     px(12, 24, 20, 18, skin);
     px(12, 24, 10, 12, hi);
@@ -491,14 +494,16 @@ function generatePropAndTileTextures(scene: Phaser.Scene): void {
     px(8, 12, 6, 10, PALETTE.LAMP_AMBER);
   });
 
-  // 地刺机关 (32x16)
+  // 地刺机关 (32x16) — 加朱红警示底座与亮白尖刺，在暗背景下醒目
   makePixelCanvas(scene, 'prop_floor_spike', 32, 16, (px) => {
-    px(0, 12, 32, 4, PALETTE.INK_BLACK);
-    px(1, 12, 30, 2, PALETTE.STONE_PALE);
+    px(0, 11, 32, 5, PALETTE.INK_BLACK);
+    px(1, 12, 30, 3, PALETTE.VERMILION);
+    px(1, 11, 30, 1, PALETTE.LAMP_AMBER);
     for (let x = 2; x < 30; x += 7) {
-      px(x, 4, 5, 8, PALETTE.INK_BLACK);
-      px(x + 1, 5, 2, 7, PALETTE.BONE_WHITE);
-      px(x + 3, 6, 1, 6, PALETTE.STONE_PALE);
+      px(x, 2, 5, 10, PALETTE.INK_BLACK);
+      px(x + 1, 3, 3, 8, PALETTE.BONE_WHITE);
+      px(x + 2, 2, 1, 3, PALETTE.VERMILION);
+      px(x + 3, 5, 1, 6, PALETTE.STONE_PALE);
     }
   });
 }
@@ -574,6 +579,52 @@ function generateDecorTextures(scene: Phaser.Scene): void {
     px(5, 5, 6, 6, PALETTE.SPIRIT_MID);
     px(7, 7, 2, 2, PALETTE.SPIRIT_GLOW);
   });
+  // 身法/速度图标 (16x16) — 疾风飞履
+  makePixelCanvas(scene, 'icon_swift', 16, 16, (px) => {
+    px(2, 5, 6, 2, PALETTE.SPIRIT_GLOW);
+    px(1, 8, 5, 2, PALETTE.PAPER_CREAM);
+    px(6, 4, 6, 8, PALETTE.ROBE_MID);
+    px(5, 10, 9, 4, PALETTE.GOLD_MID);
+    px(8, 5, 3, 4, PALETTE.BONE_WHITE);
+  });
+  // 生存/回血图标 (16x16) — 朱砂回春心/葫芦
+  makePixelCanvas(scene, 'icon_survival', 16, 16, (px) => {
+    px(3, 3, 4, 4, PALETTE.VERMILION);
+    px(9, 3, 4, 4, PALETTE.VERMILION);
+    px(2, 5, 12, 5, PALETTE.VERMILION);
+    px(4, 9, 8, 3, PALETTE.CINNABAR);
+    px(6, 12, 4, 2, PALETTE.CRIMSON_DARK);
+    px(4, 5, 3, 2, PALETTE.BONE_WHITE);
+  });
+  // 暴击/伤害图标 (16x16) — 破煞星芒
+  makePixelCanvas(scene, 'icon_crit', 16, 16, (px) => {
+    px(7, 1, 2, 14, PALETTE.LAMP_AMBER);
+    px(1, 7, 14, 2, PALETTE.LAMP_AMBER);
+    px(4, 4, 8, 8, PALETTE.VERMILION);
+    px(6, 6, 4, 4, PALETTE.BONE_WHITE);
+  });
+  // 冷却/灵力图标 (16x16) — 定神香炉/沙漏
+  makePixelCanvas(scene, 'icon_cooldown', 16, 16, (px) => {
+    px(3, 2, 10, 2, PALETTE.GOLD_MID);
+    px(4, 4, 8, 3, PALETTE.SPIRIT_GLOW);
+    px(6, 7, 4, 2, PALETTE.PAPER_CREAM);
+    px(4, 9, 8, 3, PALETTE.SPIRIT_MID);
+    px(3, 12, 10, 2, PALETTE.GOLD_MID);
+  });
+  // HUD 技能图标 (14x14)
+  makePixelCanvas(scene, 'hud_icon_skill', 14, 14, (px) => {
+    px(6, 1, 2, 12, PALETTE.SPIRIT_GLOW);
+    px(1, 6, 12, 2, PALETTE.SPIRIT_GLOW);
+    px(4, 4, 6, 6, PALETTE.LAMP_AMBER);
+    px(6, 6, 2, 2, PALETTE.BONE_WHITE);
+  });
+  // HUD 翻滚图标 (14x14)
+  makePixelCanvas(scene, 'hud_icon_roll', 14, 14, (px) => {
+    px(1, 4, 7, 2, PALETTE.PAPER_CREAM);
+    px(2, 8, 6, 2, PALETTE.SPIRIT_GLOW);
+    px(7, 3, 5, 8, PALETTE.ROBE_MID);
+    px(8, 4, 3, 3, PALETTE.SKIN_LIGHT);
+  });
 }
 
 function generateProjectileAndSlashTextures(scene: Phaser.Scene): void {
@@ -584,11 +635,12 @@ function generateProjectileAndSlashTextures(scene: Phaser.Scene): void {
     px(3, 2, 8, 4, PALETTE.CINNABAR);
   });
 
-  // 镇煞剑气 (18x32)
-  makePixelCanvas(scene, 'proj_sword_wave', 18, 32, (px) => {
-    px(2, 0, 14, 32, PALETTE.INK_BLACK);
-    px(4, 2, 10, 28, PALETTE.LAMP_AMBER);
-    px(7, 4, 6, 24, PALETTE.BONE_WHITE);
+  // 镇煞剑气 (28x44) — 加大加亮
+  makePixelCanvas(scene, 'proj_sword_wave', 28, 44, (px) => {
+    px(4, 0, 18, 44, PALETTE.INK_BLACK);
+    px(6, 2, 14, 40, PALETTE.EMBER_ORANGE);
+    px(9, 4, 10, 36, PALETTE.LAMP_AMBER);
+    px(13, 6, 6, 32, PALETTE.BONE_WHITE);
   });
 
   // 鬼火弹 (12x12)
@@ -606,36 +658,33 @@ function generateProjectileAndSlashTextures(scene: Phaser.Scene): void {
     px(6, 6, 3, 3, PALETTE.LAMP_AMBER);
   });
 
-  // 刀光弧 3 帧（分级色块、逐帧展开，56x48）
+  // 刀光弧 3 帧（加大加亮，72x56）
   const drawSlashArc = (px: PxFn, frame: 0 | 1 | 2, crit: boolean) => {
-    const outer = crit ? PALETTE.EMBER_ORANGE : PALETTE.GOLD_MID;
-    const mid = crit ? PALETTE.LAMP_AMBER : PALETTE.PAPER_CREAM;
+    const outer = crit ? PALETTE.VERMILION : PALETTE.EMBER_ORANGE;
+    const mid = crit ? PALETTE.LAMP_AMBER : PALETTE.LAMP_AMBER;
     const core = PALETTE.BONE_WHITE;
     if (frame === 0) {
-      // 初始起手弧
-      px(6, 4, 16, 6, outer);
-      px(14, 6, 18, 8, mid);
-      px(22, 10, 14, 8, core);
+      px(8, 4, 20, 8, outer);
+      px(18, 8, 22, 10, mid);
+      px(28, 12, 18, 10, core);
     } else if (frame === 1) {
-      // 完整大刀光弧
-      px(4, 4, 22, 6, outer);
-      px(16, 8, 24, 10, mid);
-      px(28, 14, 20, 14, core);
-      px(22, 26, 22, 10, mid);
-      px(10, 34, 18, 6, outer);
+      px(6, 4, 28, 8, outer);
+      px(20, 8, 32, 12, mid);
+      px(36, 16, 26, 18, core);
+      px(26, 32, 28, 12, mid);
+      px(12, 42, 24, 8, outer);
     } else {
-      // 收尾余韵弧
-      px(28, 14, 18, 8, outer);
-      px(34, 20, 14, 10, mid);
-      px(22, 30, 18, 6, outer);
+      px(36, 16, 22, 10, outer);
+      px(42, 24, 18, 12, mid);
+      px(28, 36, 22, 8, outer);
     }
   };
-  makePixelCanvas(scene, 'slash_arc_0', 56, 48, (px) => drawSlashArc(px, 0, false));
-  makePixelCanvas(scene, 'slash_arc_1', 56, 48, (px) => drawSlashArc(px, 1, false));
-  makePixelCanvas(scene, 'slash_arc_2', 56, 48, (px) => drawSlashArc(px, 2, false));
-  makePixelCanvas(scene, 'slash_crit_0', 56, 48, (px) => drawSlashArc(px, 0, true));
-  makePixelCanvas(scene, 'slash_crit_1', 56, 48, (px) => drawSlashArc(px, 1, true));
-  makePixelCanvas(scene, 'slash_crit_2', 56, 48, (px) => drawSlashArc(px, 2, true));
+  makePixelCanvas(scene, 'slash_arc_0', 72, 56, (px) => drawSlashArc(px, 0, false));
+  makePixelCanvas(scene, 'slash_arc_1', 72, 56, (px) => drawSlashArc(px, 1, false));
+  makePixelCanvas(scene, 'slash_arc_2', 72, 56, (px) => drawSlashArc(px, 2, false));
+  makePixelCanvas(scene, 'slash_crit_0', 72, 56, (px) => drawSlashArc(px, 0, true));
+  makePixelCanvas(scene, 'slash_crit_1', 72, 56, (px) => drawSlashArc(px, 1, true));
+  makePixelCanvas(scene, 'slash_crit_2', 72, 56, (px) => drawSlashArc(px, 2, true));
 
   // 出口指引箭头 (24x20)
   makePixelCanvas(scene, 'ui_exit_arrow', 24, 20, (px) => {

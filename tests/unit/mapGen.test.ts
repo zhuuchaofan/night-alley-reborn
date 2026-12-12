@@ -10,6 +10,12 @@ describe('map generation', () => {
     expect(layer0).toHaveLength(1);
     expect(layer0[0].type).toBe('combat');
 
+    const layer1 = nodes.filter((n) => n.layer === 1);
+    expect(layer1.some((n) => n.type === 'rest' || n.type === 'event')).toBe(true);
+    for (const n1 of layer1) {
+      expect(layer0[0].nextIds).toContain(n1.id);
+    }
+
     const layer7 = nodes.filter((n) => n.layer === 7);
     expect(layer7).toHaveLength(1);
     expect(layer7[0].type).toBe('boss');

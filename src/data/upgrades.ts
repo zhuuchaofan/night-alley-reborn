@@ -33,6 +33,16 @@ export const UPGRADES: UpgradeConfig[] = [
     effects: { maxHpFlat: 25 },
   },
   {
+    id: 'healing_tea',
+    name: '回春茶',
+    description: '立即恢复 30 生命，最大生命 +10',
+    rarity: 'common',
+    weaponTag: 'all',
+    maxStacks: 5,
+    unlockedByDefault: true,
+    effects: { healFlat: 30, maxHpFlat: 10 },
+  },
+  {
     id: 'critical_charm',
     name: '破煞诀',
     description: '暴击率 +18%（暴击造成 1.75 倍伤害）',

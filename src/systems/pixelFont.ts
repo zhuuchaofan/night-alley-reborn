@@ -23,6 +23,7 @@ let nextTexId = 1;
 export interface PixelTextOptions {
   color?: string;
   shadow?: boolean;
+  outline?: boolean;
   shadowColor?: string;
   wordWrapWidth?: number;
   align?: 'left' | 'center' | 'right';
@@ -82,6 +83,7 @@ export class PixelText extends Phaser.GameObjects.Image {
   private currentText: string;
   private currentColor: string;
   private shadow: boolean;
+  private outline: boolean;
   private shadowColor: string;
   private wordWrapWidth: number;
   private align: 'left' | 'center' | 'right';
@@ -100,6 +102,7 @@ export class PixelText extends Phaser.GameObjects.Image {
     this.currentText = text;
     this.currentColor = opts.color ?? PALETTE.BONE_WHITE;
     this.shadow = opts.shadow ?? true;
+    this.outline = opts.outline ?? true;
     this.shadowColor = opts.shadowColor ?? PALETTE.INK_BLACK;
     this.wordWrapWidth = opts.wordWrapWidth ?? 0;
     this.align = opts.align ?? 'center';
@@ -130,10 +133,13 @@ export class PixelText extends Phaser.GameObjects.Image {
   private renderGlyphs(): void {
     const lines = wrapLines(this.currentText, this.wordWrapWidth);
     const lineWidths = lines.map(measureLineWidth);
-    const pad = this.shadow ? 1 : 0;
+    const pad = this.outline ? 2 : this.shadow ? 1 : 0;
     const contentW = Math.max(1, ...lineWidths);
-    const totalW = contentW + pad;
-    const totalH = Math.max(1, lines.length * LINE_HEIGHT + Math.max(0, lines.length - 1) * this.lineSpacing + pad);
+    const rawW = contentW + pad;
+    const rawH = Math.max(1, lines.length * LINE_HEIGHT + Math.max(0, lines.length - 1) * this.lineSpacing + pad);
+    // 保持宽高为偶数，避免居中锚点落在半像素导致发糊
+    const totalW = rawW % 2 === 0 ? rawW : rawW + 1;
+    const totalH = rawH % 2 === 0 ? rawH : rawH + 1;
 
     let tex = this.scene.textures.exists(this.texKey)
       ? (this.scene.textures.get(this.texKey) as Phaser.Textures.CanvasTexture)
@@ -174,10 +180,16 @@ export class PixelText extends Phaser.GameObjects.Image {
       });
     };
 
-    if (this.shadow) {
+    const baseOff = this.outline ? 1 : 0;
+    if (this.outline) {
+      drawPass(0, 1, this.shadowColor);
+      drawPass(2, 1, this.shadowColor);
+      drawPass(1, 0, this.shadowColor);
+      drawPass(1, 2, this.shadowColor);
+    } else if (this.shadow) {
       drawPass(1, 1, this.shadowColor);
     }
-    drawPass(0, 0, this.currentColor);
+    drawPass(baseOff, baseOff, this.currentColor);
     tex.refresh();
 
     this.setSize(totalW, totalH);

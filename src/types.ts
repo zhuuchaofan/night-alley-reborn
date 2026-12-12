@@ -42,6 +42,7 @@ export interface UpgradeConfig {
     attackSpeedPct?: number;
     critChancePct?: number;
     maxHpFlat?: number;
+    healFlat?: number;
     moveSpeedPct?: number;
     extraProjectiles?: number;
     pierceCount?: number;

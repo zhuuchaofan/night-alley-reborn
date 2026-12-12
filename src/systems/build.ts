@@ -44,12 +44,17 @@ export function recalculateStats(
   return stats;
 }
 
+export function isSurvivalUpgrade(u: UpgradeConfig): boolean {
+  return Boolean(u.effects.healFlat || u.effects.maxHpFlat || u.effects.lifestealFlat);
+}
+
 export function rollUpgradeChoices(
   weaponId: WeaponId,
   currentUpgrades: Record<string, number>,
   unlockedIds: string[],
   count = 3,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  hpRatio?: number
 ): UpgradeConfig[] {
   const eligible = UPGRADES.filter((u) => {
     const isUnlocked = u.unlockedByDefault || unlockedIds.includes(u.id);
@@ -66,6 +71,18 @@ export function rollUpgradeChoices(
   // 按武器流派加权：本武器专属权重 2.4，通用权重 1.0，稀有度微调
   const pool = [...eligible];
   const picked: UpgradeConfig[] = [];
+
+  // 残血时（<= 55%）保底先抽 1 张回血/生存强化
+  if (hpRatio !== undefined && hpRatio <= 0.55) {
+    const survivalPool = pool.filter(isSurvivalUpgrade);
+    if (survivalPool.length > 0) {
+      const sIdx = Math.floor(rng() * survivalPool.length) % survivalPool.length;
+      const chosen = survivalPool[sIdx];
+      picked.push(chosen);
+      const rmIdx = pool.indexOf(chosen);
+      if (rmIdx >= 0) pool.splice(rmIdx, 1);
+    }
+  }
 
   while (picked.length < count && pool.length > 0) {
     const weights = pool.map((u) => {

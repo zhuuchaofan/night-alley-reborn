@@ -27,24 +27,38 @@ export class WeaponSelectScene extends Phaser.Scene {
       const cy = 192;
 
       const card = this.add
-        .rectangle(cx, cy, cardW, 214, hexToInt(PALETTE.SHADOW_SLATE))
+        .rectangle(cx, cy + 4, cardW, 224, hexToInt(PALETTE.SHADOW_SLATE))
         .setStrokeStyle(2, hexToInt(PALETTE.GOLD_MID))
         .setInteractive({ useHandCursor: true });
 
-      this.add.rectangle(cx, cy - 103, cardW - 6, 4, hexToInt(PALETTE.LAMP_AMBER));
-      this.add.rectangle(cx, cy - 82, 26, 26, hexToInt(PALETTE.INK_BLACK)).setStrokeStyle(1, hexToInt(PALETTE.GOLD_MID));
-      this.add.image(cx, cy - 82, `icon_${id}`);
+      this.add.rectangle(cx, cy - 106, cardW - 6, 4, hexToInt(PALETTE.LAMP_AMBER));
+      // 攻击预览动画框（48x64 角色挥砍/施法姿态循环 + 武器图标）
+      this.add.rectangle(cx, cy - 68, 58, 56, hexToInt(PALETTE.NIGHT_INDIGO)).setStrokeStyle(1, hexToInt(PALETTE.GOLD_DARK));
+      const preview = this.add.image(cx - 8, cy - 68, 'player_idle_0').setScale(0.75);
+      const weaponBadge = this.add.image(cx + 18, cy - 68, `icon_${id}`);
+      const frames = ['player_idle_0', 'player_atk_0', 'player_atk_1', 'player_atk_2'];
+      let fIdx = idx % frames.length;
+      this.time.addEvent({
+        delay: 320,
+        loop: true,
+        callback: () => {
+          if (!preview.active) return;
+          fIdx = (fIdx + 1) % frames.length;
+          preview.setTexture(frames[fIdx]);
+          weaponBadge.setY(fIdx > 0 ? cy - 71 : cy - 68);
+        },
+      });
 
-      makePixelText(this, cx, cy - 58, cfg.name, 15, PALETTE.LAMP_AMBER);
-      makePixelText(this, cx, cy - 40, cfg.subtitle, 10, PALETTE.SPIRIT_GLOW);
-      makePixelText(this, cx, cy - 22, `伤害:${cfg.damage}  连招:${cfg.comboSteps}段`, 10, PALETTE.BONE_WHITE);
+      makePixelText(this, cx, cy - 30, cfg.name, 15, PALETTE.LAMP_AMBER);
+      makePixelText(this, cx, cy - 12, cfg.subtitle, 10, PALETTE.SPIRIT_GLOW);
+      makePixelText(this, cx, cy + 6, `伤害:${cfg.damage}  连招:${cfg.comboSteps}段`, 10, PALETTE.BONE_WHITE);
 
-      makePixelText(this, cx, cy + 20, cfg.description, 10, PALETTE.PAPER_CREAM, 0.5, 0.5, {
+      makePixelText(this, cx, cy + 46, cfg.description, 10, PALETTE.PAPER_CREAM, 0.5, 0.5, {
         wordWrapWidth: cardW - 18,
         align: 'center',
       });
 
-      makePixelText(this, cx, cy + 84, `[点击出战]`, 11, PALETTE.VERMILION);
+      makePixelText(this, cx, cy + 96, `[点击出战]`, 11, PALETTE.VERMILION);
 
       card.on('pointerover', () => {
         card.setFillStyle(hexToInt(PALETTE.BRICK_MID)).setStrokeStyle(2, hexToInt(PALETTE.LAMP_AMBER));

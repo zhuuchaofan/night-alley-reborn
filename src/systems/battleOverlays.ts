@@ -8,12 +8,28 @@ import { rollUpgradeChoices } from './build';
 import { runManager } from './runState';
 import { makePixelButton, makePixelText } from './uiHelpers';
 
+function getUpgradeIconKey(up: UpgradeConfig): string {
+  if (up.weaponTag !== 'all') return `icon_${up.weaponTag}`;
+  const e = up.effects;
+  if (e.healFlat || e.maxHpFlat || e.lifestealFlat) return 'icon_survival';
+  if (e.moveSpeedPct || e.attackSpeedPct) return 'icon_swift';
+  if (e.skillCooldownPct) return 'icon_cooldown';
+  return 'icon_crit';
+}
+
 export function showUpgradeDraftOverlay(
   scene: Phaser.Scene,
   onPicked: (upgrade: UpgradeConfig) => void
 ): Phaser.GameObjects.Container {
   const run = runManager.run!;
-  const choices = rollUpgradeChoices(run.weaponId, run.upgrades, runManager.meta.unlockedUpgrades, 3);
+  const choices = rollUpgradeChoices(
+    run.weaponId,
+    run.upgrades,
+    runManager.meta.unlockedUpgrades,
+    3,
+    Math.random,
+    run.hp / run.maxHp
+  );
   const container = scene.add.container(0, 0).setDepth(200).setScrollFactor(0);
 
   const backdrop = scene.add.rectangle(320, 180, 640, 360, hexToInt(PALETTE.INK_BLACK));
@@ -74,7 +90,7 @@ export function showUpgradeDraftOverlay(
     // 稀有度内框高光条与武器流派图标
     const topStrip = scene.add.rectangle(cx, cy - 88, cardW - 6, 4, hexToInt(borderCol));
     const iconBg = scene.add.rectangle(cx, cy - 62, 26, 26, hexToInt(PALETTE.INK_BLACK)).setStrokeStyle(1, hexToInt(borderCol));
-    const icon = scene.add.image(cx, cy - 62, `icon_${up.weaponTag}`);
+    const icon = scene.add.image(cx, cy - 62, getUpgradeIconKey(up));
 
     const tagStr = up.weaponTag === 'all' ? '[通用]' : `[${WEAPONS[up.weaponTag].name}]`;
     const rarityStr = up.rarity === 'legendary' ? '传世' : up.rarity === 'rare' ? '精良' : '寻常';
@@ -96,8 +112,8 @@ export function showUpgradeDraftOverlay(
     });
     card.on('pointerdown', () => {
       runManager.addUpgrade(up.id);
-      if (up.effects.maxHpFlat) {
-        run.hp = Math.min(run.maxHp, run.hp + up.effects.maxHpFlat);
+      if (up.effects.healFlat) {
+        run.hp = Math.min(run.maxHp, run.hp + up.effects.healFlat);
       }
       sound.playSelectUpgrade();
       container.destroy();

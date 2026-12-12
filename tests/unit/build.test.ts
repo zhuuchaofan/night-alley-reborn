@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UPGRADES } from '../../src/data/upgrades';
-import { createEmptyStats, recalculateStats, rollUpgradeChoices } from '../../src/systems/build';
+import { createEmptyStats, isSurvivalUpgrade, recalculateStats, rollUpgradeChoices } from '../../src/systems/build';
 
 describe('build system', () => {
   it('rolls 3 unique eligible upgrades matching weapon or all', () => {
@@ -37,5 +37,12 @@ describe('build system', () => {
     expect(updated.attackSpeedPct).toBe(15);
     expect(updated.moveSpeedPct).toBe(10);
     expect(updated.maxHpBonus).toBe(20 + 25);
+  });
+
+  it('guarantees a survival/healing upgrade when hpRatio <= 0.55', () => {
+    const unlocked = UPGRADES.filter((u) => u.unlockedByDefault).map((u) => u.id);
+    const picks = rollUpgradeChoices('peach_sword', {}, unlocked, 3, () => 0.99, 0.3);
+    expect(picks).toHaveLength(3);
+    expect(picks.some(isSurvivalUpgrade)).toBe(true);
   });
 });

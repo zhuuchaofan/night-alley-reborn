@@ -49,7 +49,8 @@ export function generateRunMap(rng: () => number = Math.random): MapNode[] {
       for (let lane = 0; lane < count; lane++) {
         let type: NodeType = 'combat';
         if (layer === 1) {
-          type = lane === 0 ? 'combat' : rng() < 0.55 ? 'event' : 'combat';
+          // 地图第一步保证至少有休息或奇遇可选
+          type = lane === 0 ? 'combat' : rng() < 0.5 ? 'rest' : 'event';
         } else if (layer === 2) {
           type = lane === 0 ? 'elite' : 'combat';
         } else if (layer === 4) {
@@ -85,6 +86,15 @@ export function generateRunMap(rng: () => number = Math.random): MapNode[] {
     const curr = layers[l];
     const next = layers[l + 1];
     const incoming = new Set<string>();
+
+    // 第一层起点连向第 1 层所有分支，确保休息/奇遇必可选
+    if (l === 0) {
+      for (const nxt of next) {
+        curr[0].nextIds.push(nxt.id);
+        incoming.add(nxt.id);
+      }
+      continue;
+    }
 
     for (let i = 0; i < curr.length; i++) {
       const primaryIdx = Math.min(next.length - 1, Math.floor((i * next.length) / curr.length));

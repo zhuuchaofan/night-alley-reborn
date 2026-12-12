@@ -53,7 +53,24 @@ def active_scene_key(page) -> str:
     )
 
 
-def fight_until_room_cleared(page, max_steps=180):
+def get_run_hp(page) -> dict:
+    return page.evaluate(
+        """() => {
+            const rm = window.__NIGHT_ALLEY_RUN__;
+            const g = window.__NIGHT_ALLEY_GAME__;
+            const s = g.scene.getScenes(true)[0];
+            const hudHp = s && s.hpText ? s.hpText.currentText : null;
+            return {
+                hp: rm && rm.run ? rm.run.hp : -1,
+                maxHp: rm && rm.run ? rm.run.maxHp : -1,
+                layer: rm && rm.run ? rm.run.currentLayer : -1,
+                hudHp,
+            };
+        }"""
+    )
+
+
+def fight_until_room_cleared(page, max_steps=260):
     for step in range(max_steps):
         state = page.evaluate(
             """() => {
@@ -62,7 +79,9 @@ def fight_until_room_cleared(page, max_steps=180):
                 if (!s || s.scene.key !== 'BattleScene') return { scene: s ? s.scene.key : '', done: true };
                 const enemies = s.enemies || [];
                 const player = s.player;
-                if (!enemies.length || s.roomCleared) return { scene: 'BattleScene', done: true, cleared: s.roomCleared };
+                const pending = (s.pendingWaves || []).length;
+                if ((!enemies.length && pending === 0) || s.roomCleared) return { scene: 'BattleScene', done: true, cleared: s.roomCleared };
+                if (!enemies.length) return { scene: 'BattleScene', done: false, waiting: true, px: player.x, py: player.y, ex: player.x, ey: player.y };
                 const target = enemies[0].sprite;
                 return {
                     scene: 'BattleScene',
@@ -77,9 +96,12 @@ def fight_until_room_cleared(page, max_steps=180):
         )
         if state.get("done"):
             return True
+        if state.get("waiting"):
+            page.wait_for_timeout(120)
+            continue
 
         dx = state["ex"] - state["px"]
-        if abs(dx) > 34:
+        if abs(dx) > 36:
             key = "KeyD" if dx > 0 else "KeyA"
             page.keyboard.down(key)
             if step % 4 == 0:
@@ -104,6 +126,8 @@ def fight_until_room_cleared(page, max_steps=180):
         page.keyboard.press("KeyJ", delay=60)
         if step % 5 == 0:
             page.keyboard.press("KeyU", delay=60)
+        if step % 9 == 0:
+            page.keyboard.press("KeyL", delay=40)
         page.wait_for_timeout(120)
     return False
 
@@ -143,10 +167,14 @@ def main():
             page.wait_for_timeout(450)
             assert active_scene_key(page) == "BattleScene"
 
-            # 向前移动并挥砍连招，截战斗图
+            # 向前移动并挥砍连招 + 翻滚 + 技能，截战斗图
             page.keyboard.down("KeyD")
-            page.wait_for_timeout(450)
+            page.wait_for_timeout(350)
             page.keyboard.up("KeyD")
+            page.keyboard.press("KeyL", delay=40)
+            page.wait_for_timeout(60)
+            page.keyboard.press("KeyU", delay=50)
+            page.wait_for_timeout(60)
             page.keyboard.press("KeyJ", delay=60)
             page.wait_for_timeout(40)
             page.screenshot(path=str(SHOTS_DIR / "03_combat_combo.png"))
@@ -158,8 +186,12 @@ def main():
             page.keyboard.press("Escape", delay=80)
             page.wait_for_timeout(200)
 
-            # 自动试玩：清第 1 房
+            # 自动试玩：清第 1 房并断言 HUD 与真实血量一致、选强化到地图不偷扣血
             assert fight_until_room_cleared(page), "Failed to clear room 1"
+            hp_clear_1 = get_run_hp(page)
+            assert hp_clear_1["hp"] > 0, f"Beginner died in room 1: {hp_clear_1}"
+            assert hp_clear_1["hudHp"] == f"{hp_clear_1['hp']}/{hp_clear_1['maxHp']}", f"HUD mismatch: {hp_clear_1}"
+
             page.wait_for_timeout(550)
             page.screenshot(path=str(SHOTS_DIR / "05_upgrade_draft.png"))
 
@@ -167,6 +199,8 @@ def main():
             page.mouse.click(132, 192)
             page.wait_for_timeout(450)
             assert active_scene_key(page) == "MapScene"
+            hp_map_1 = get_run_hp(page)
+            assert hp_map_1["hp"] >= hp_clear_1["hp"], f"Stealth HP loss after room 1! clear={hp_clear_1}, map={hp_map_1}"
             page.screenshot(path=str(SHOTS_DIR / "06_map_nodes.png"))
 
             # 进入第 2 节点（层 1 的第一个节点 x=138, y=149）
@@ -175,26 +209,37 @@ def main():
             scene2 = active_scene_key(page)
             if scene2 == "BattleScene":
                 assert fight_until_room_cleared(page), "Failed to clear room 2"
+                hp_clear_2 = get_run_hp(page)
+                assert hp_clear_2["hp"] > 0, f"Beginner died in room 2: {hp_clear_2}"
+                assert hp_clear_2["hudHp"] == f"{hp_clear_2['hp']}/{hp_clear_2['maxHp']}", f"HUD mismatch room 2: {hp_clear_2}"
                 page.wait_for_timeout(550)
                 page.mouse.click(132, 192)
                 page.wait_for_timeout(400)
+                hp_map_2 = get_run_hp(page)
+                assert hp_map_2["hp"] >= hp_clear_2["hp"], f"Stealth HP loss after room 2! clear={hp_clear_2}, map={hp_map_2}"
             elif scene2 == "EventShopRestScene":
                 page.mouse.click(320, 192)
                 page.wait_for_timeout(400)
 
             assert active_scene_key(page) == "MapScene"
 
-            # 进入第 3 节点（层 2 精英战节点 x=210, y=149）
+            # 进入第 3 节点（层 2 精英战节点 x=210, y=149），模拟新手打到第 3 层
             page.mouse.click(210, 149)
             page.wait_for_timeout(500)
             assert active_scene_key(page) == "BattleScene"
+            assert get_run_hp(page)["layer"] == 2, f"Expected layer 2 (第3层), got {get_run_hp(page)}"
             page.keyboard.press("KeyJ")
             page.wait_for_timeout(120)
             page.screenshot(path=str(SHOTS_DIR / "07_elite.png"))
             assert fight_until_room_cleared(page), "Failed to clear elite room 3"
+            hp_clear_3 = get_run_hp(page)
+            assert hp_clear_3["hp"] > 0, f"Beginner died in layer 3: {hp_clear_3}"
+            assert hp_clear_3["hudHp"] == f"{hp_clear_3['hp']}/{hp_clear_3['maxHp']}", f"HUD mismatch room 3: {hp_clear_3}"
             page.wait_for_timeout(550)
             page.mouse.click(132, 192)
             page.wait_for_timeout(400)
+            hp_map_3 = get_run_hp(page)
+            assert hp_map_3["hp"] >= hp_clear_3["hp"], f"Stealth HP loss after room 3! clear={hp_clear_3}, map={hp_map_3}"
 
             # 推进至 Boss 节点并截图 Boss 战与结算界面
             page.evaluate(
@@ -236,6 +281,8 @@ def main():
 
     combat_colors = count_unique_colors(SHOTS_DIR / "03_combat_combo.png")
     elite_colors = count_unique_colors(SHOTS_DIR / "07_elite.png")
+    assert 0 < combat_colors <= 64, f"combat_colors exceeded 64: {combat_colors}"
+    assert 0 < elite_colors <= 64, f"elite_colors exceeded 64: {elite_colors}"
     print(f"E2E_OK|combat_colors={combat_colors}|elite_colors={elite_colors}")
 
 

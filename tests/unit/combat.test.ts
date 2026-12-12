@@ -44,6 +44,11 @@ describe('combat system', () => {
     stats.attackSpeedPct = 100;
     expect(getAttackCooldownMs('peach_sword', stats)).toBe(130);
 
+    const layer0Scale = calculateEnemyScale(0, false, false);
+    expect(layer0Scale.dmgMult).toBeLessThan(0.75);
+    const layer1Scale = calculateEnemyScale(1, false, false);
+    expect(layer1Scale.dmgMult).toBeLessThan(0.9);
+
     const eliteScale = calculateEnemyScale(2, true, false);
     expect(eliteScale.hpMult).toBeGreaterThan(2);
   });

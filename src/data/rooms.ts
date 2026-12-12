@@ -16,7 +16,7 @@ export const ROOM_TEMPLATES: Record<RoomThemeId, RoomTemplate> = {
     ],
     props: [
       { type: 'oil_barrel', x: 320, y: 296 },
-      { type: 'lantern_trap', x: 468, y: 92 },
+      { type: 'lantern_trap', x: 468, y: 142 },
     ],
     playerSpawn: { x: 88, y: 272 },
     spawnPoints: [
