@@ -279,6 +279,14 @@ function drawPlatformSupports(scene: Phaser.Scene, room: RoomTemplate): void {
     scene.add.rectangle(p.x + 14, topY + 8, 18, 6, woodMid).setDepth(8);
     scene.add.rectangle(p.x + p.w - 14, topY + 8, 18, 6, woodMid).setDepth(8);
 
+    // 可跳上平台视觉暗示：边缘亮金高光与两端角标
+    scene.add.rectangle(p.x + p.w / 2, p.y + 1, p.w, 2, hexToInt(PALETTE.LAMP_AMBER)).setDepth(11);
+    scene.add.rectangle(p.x + 2, p.y + 2, 4, 4, hexToInt(PALETTE.BONE_WHITE)).setDepth(11);
+    scene.add.rectangle(p.x + p.w - 2, p.y + 2, 4, 4, hexToInt(PALETTE.BONE_WHITE)).setDepth(11);
+    for (let sx = p.x + 16; sx < p.x + p.w - 16; sx += 20) {
+      scene.add.rectangle(sx, p.y + 10, 8, 2, hexToInt(PALETTE.GOLD_MID)).setDepth(11);
+    }
+
     // 两侧木柱支撑落地
     [leftPostX, rightPostX].forEach((px) => {
       scene.add.rectangle(px, topY + postH / 2, 8, postH, ink).setDepth(7);

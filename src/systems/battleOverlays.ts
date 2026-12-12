@@ -34,18 +34,29 @@ export function showUpgradeDraftOverlay(
 
   const backdrop = scene.add.rectangle(320, 180, 640, 360, hexToInt(PALETTE.INK_BLACK));
   const panel = scene.add
-    .rectangle(320, 180, 588, 296, hexToInt(PALETTE.NIGHT_INDIGO))
+    .rectangle(320, 182, 588, 304, hexToInt(PALETTE.NIGHT_INDIGO))
     .setStrokeStyle(2, hexToInt(PALETTE.GOLD_MID));
-  const title = makePixelText(scene, 320, 54, '清房赐福 · 三选一构筑', 16, PALETTE.LAMP_AMBER);
+  const title = makePixelText(scene, 320, 48, '清房赐福 · 三选一构筑', 16, PALETTE.LAMP_AMBER);
   const sub = makePixelText(
     scene,
     320,
-    76,
+    68,
     `当前流派：${WEAPONS[run.weaponId].name}（已按流派加权）`,
     11,
     PALETTE.PAPER_CREAM
   );
-  container.add([backdrop, panel, title, sub]);
+
+  // 顶部当前血条与铜钱显示
+  const hpRatio = Math.max(0, Math.min(1, run.hp / Math.max(1, run.maxHp)));
+  const hpBarBg = scene.add
+    .rectangle(196, 88, 104, 10, hexToInt(PALETTE.CRIMSON_DARK))
+    .setStrokeStyle(1, hexToInt(PALETTE.INK_BLACK));
+  const hpBarFill = scene.add
+    .rectangle(145, 88, Math.round(102 * hpRatio), 8, hexToInt(hpRatio <= 0.45 ? PALETTE.EMBER_ORANGE : PALETTE.VERMILION))
+    .setOrigin(0, 0.5);
+  const hpTxt = makePixelText(scene, 286, 88, `生命 ${run.hp}/${run.maxHp}`, 11, PALETTE.BONE_WHITE);
+  const coinTxt = makePixelText(scene, 424, 88, `铜钱 ${run.coins}`, 11, PALETTE.GOLD_MID);
+  container.add([backdrop, panel, title, sub, hpBarBg, hpBarFill, hpTxt, coinTxt]);
 
     if (choices.length === 0) {
     const emptyTxt = makePixelText(scene, 320, 170, '构筑已满！额外获得 25 铜钱与 20 生命', 12, PALETTE.SPIRIT_GLOW);
@@ -71,31 +82,35 @@ export function showUpgradeDraftOverlay(
 
   const cardW = 174;
   const startX = 320 - ((choices.length - 1) * 188) / 2;
+  const isLowHp = run.hp / Math.max(1, run.maxHp) <= 0.65;
 
   choices.forEach((up, idx) => {
     const cx = startX + idx * 188;
-    const cy = 192;
-    const borderCol =
+    const cy = 202;
+    const isHealCard = Boolean(up.effects.healFlat || up.effects.maxHpFlat || up.effects.lifestealFlat);
+    const isRecommended = isLowHp && isHealCard;
+    const baseBorderCol =
       up.rarity === 'legendary'
         ? PALETTE.LAMP_AMBER
         : up.rarity === 'rare'
           ? PALETTE.ELITE_VIOLET
           : PALETTE.STONE_PALE;
+    const borderCol = isRecommended ? PALETTE.SPIRIT_GLOW : baseBorderCol;
 
     const card = scene.add
-      .rectangle(cx, cy, cardW, 184, hexToInt(PALETTE.SHADOW_SLATE))
+      .rectangle(cx, cy, cardW, 180, hexToInt(isRecommended ? PALETTE.SPIRIT_DARK : PALETTE.SHADOW_SLATE))
       .setStrokeStyle(2, hexToInt(borderCol))
       .setInteractive({ useHandCursor: true });
 
     // 稀有度内框高光条与武器流派图标
-    const topStrip = scene.add.rectangle(cx, cy - 88, cardW - 6, 4, hexToInt(borderCol));
-    const iconBg = scene.add.rectangle(cx, cy - 62, 26, 26, hexToInt(PALETTE.INK_BLACK)).setStrokeStyle(1, hexToInt(borderCol));
-    const icon = scene.add.image(cx, cy - 62, getUpgradeIconKey(up));
+    const topStrip = scene.add.rectangle(cx, cy - 86, cardW - 6, 4, hexToInt(borderCol));
+    const iconBg = scene.add.rectangle(cx, cy - 60, 26, 26, hexToInt(PALETTE.INK_BLACK)).setStrokeStyle(1, hexToInt(borderCol));
+    const icon = scene.add.image(cx, cy - 60, getUpgradeIconKey(up));
 
     const tagStr = up.weaponTag === 'all' ? '[通用]' : `[${WEAPONS[up.weaponTag].name}]`;
     const rarityStr = up.rarity === 'legendary' ? '传世' : up.rarity === 'rare' ? '精良' : '寻常';
-    const tagTxt = makePixelText(scene, cx, cy - 38, `${tagStr} ${rarityStr}`, 10, borderCol);
-    const nameTxt = makePixelText(scene, cx, cy - 18, up.name, 13, PALETTE.BONE_WHITE);
+    const tagTxt = makePixelText(scene, cx, cy - 36, `${tagStr} ${rarityStr}`, 10, borderCol);
+    const nameTxt = makePixelText(scene, cx, cy - 16, up.name, 13, PALETTE.BONE_WHITE);
     const descTxt = makePixelText(scene, cx, cy + 22, up.description, 11, PALETTE.PAPER_CREAM, 0.5, 0.5, {
       wordWrapWidth: 152,
       align: 'center',
@@ -108,7 +123,7 @@ export function showUpgradeDraftOverlay(
       card.setFillStyle(hexToInt(PALETTE.BRICK_MID)).setStrokeStyle(2, hexToInt(PALETTE.LAMP_AMBER));
     });
     card.on('pointerout', () => {
-      card.setFillStyle(hexToInt(PALETTE.SHADOW_SLATE)).setStrokeStyle(2, hexToInt(borderCol));
+      card.setFillStyle(hexToInt(isRecommended ? PALETTE.SPIRIT_DARK : PALETTE.SHADOW_SLATE)).setStrokeStyle(2, hexToInt(borderCol));
     });
     card.on('pointerdown', () => {
       runManager.addUpgrade(up.id);
@@ -121,6 +136,13 @@ export function showUpgradeDraftOverlay(
     });
 
     container.add([card, topStrip, iconBg, icon, tagTxt, nameTxt, descTxt, stackTxt]);
+    if (isRecommended) {
+      const recBg = scene.add
+        .rectangle(cx, cy - 94, 72, 16, hexToInt(PALETTE.INK_BLACK))
+        .setStrokeStyle(1, hexToInt(PALETTE.SPIRIT_GLOW));
+      const recTxt = makePixelText(scene, cx, cy - 94, '回血优先', 10, PALETTE.SPIRIT_GLOW);
+      container.add([recBg, recTxt]);
+    }
   });
 
   return container;

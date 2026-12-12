@@ -20,8 +20,8 @@ export function calculateDamage(input: DamageCalcInput): DamageCalcResult {
   let base = weapon.damage;
 
   if (input.comboStep >= weapon.comboSteps && weapon.comboSteps > 1) {
-    // 末段连招默认 +35% 伤害，叠加雷击木纹等强化
-    base *= 1.35 + input.stats.comboFinisherPct / 100;
+    // 末段连招默认 +45% 伤害，叠加雷击木纹等强化
+    base *= 1.45 + input.stats.comboFinisherPct / 100;
   }
 
   if (input.isSkill) {

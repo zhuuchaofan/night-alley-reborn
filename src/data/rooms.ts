@@ -21,7 +21,7 @@ export const ROOM_TEMPLATES: Record<RoomThemeId, RoomTemplate> = {
     playerSpawn: { x: 88, y: 272 },
     spawnPoints: [
       { x: 340, y: 272 },
-      { x: 480, y: 180 },
+      { x: 468, y: 210 },
       { x: 540, y: 272 },
       { x: 176, y: 196 },
     ],

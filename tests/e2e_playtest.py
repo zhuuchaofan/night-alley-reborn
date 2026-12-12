@@ -70,7 +70,7 @@ def get_run_hp(page) -> dict:
     )
 
 
-def fight_until_room_cleared(page, max_steps=260):
+def fight_until_room_cleared(page, max_steps=260, melee_only=False):
     for step in range(max_steps):
         state = page.evaluate(
             """() => {
@@ -124,7 +124,7 @@ def fight_until_room_cleared(page, max_steps=260):
             page.keyboard.up("KeyW")
 
         page.keyboard.press("KeyJ", delay=60)
-        if step % 5 == 0:
+        if not melee_only and step % 5 == 0:
             page.keyboard.press("KeyU", delay=60)
         if step % 9 == 0:
             page.keyboard.press("KeyL", delay=40)
@@ -186,8 +186,8 @@ def main():
             page.keyboard.press("Escape", delay=80)
             page.wait_for_timeout(200)
 
-            # 自动试玩：清第 1 房并断言 HUD 与真实血量一致、选强化到地图不偷扣血
-            assert fight_until_room_cleared(page), "Failed to clear room 1"
+            # 自动试玩：纯近战（禁用 U 技能）清第 1 房并断言 HUD 与真实血量一致、选强化到地图不偷扣血
+            assert fight_until_room_cleared(page, melee_only=True), "Failed to clear room 1 with pure melee"
             hp_clear_1 = get_run_hp(page)
             assert hp_clear_1["hp"] > 0, f"Beginner died in room 1: {hp_clear_1}"
             assert hp_clear_1["hudHp"] == f"{hp_clear_1['hp']}/{hp_clear_1['maxHp']}", f"HUD mismatch: {hp_clear_1}"

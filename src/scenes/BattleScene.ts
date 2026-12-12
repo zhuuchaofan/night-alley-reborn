@@ -85,6 +85,11 @@ export class BattleScene extends Phaser.Scene {
   private bannerBg!: Phaser.GameObjects.Rectangle;
   private bannerText!: PixelText;
 
+  // 第一房墙面情境教学（非弹窗，做对即消失）
+  private tutStep = 99;
+  private tutBg?: Phaser.GameObjects.Rectangle;
+  private tutText?: PixelText;
+
   constructor() {
     super('BattleScene');
   }
@@ -177,6 +182,9 @@ export class BattleScene extends Phaser.Scene {
     } else {
       this.showBanner(`${room.name} · 拔刀守夜！`, PALETTE.LAMP_AMBER);
     }
+
+    // 第一房墙上粉笔字情境教学（分步提示，做对即消）
+    this.initRoom1Tutorial(node.layer === 0 && node.type === 'combat');
   }
 
   private spawnRoomProp(type: PropType, x: number, y: number): void {
@@ -250,20 +258,27 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private spawnWave(defs: PendingEnemyDef[], layer: number): void {
+    const px = this.player ? this.player.x : 88;
     for (const d of defs) {
-      const e = spawnEnemyEntity(this, d.id, d.x, d.y, layer, d.isElite, d.affix);
+      let safeX = d.x;
+      if (Math.abs(safeX - px) < 180) {
+        safeX = px < 320 ? Math.min(584, Math.max(safeX, px + 210)) : Math.max(56, Math.min(safeX, px - 210));
+      }
+      const e = spawnEnemyEntity(this, d.id, safeX, d.y, layer, d.isElite, d.affix);
       this.bindEnemyPhysics(e);
       this.enemies.push(e);
-      this.spawnEntryTelegraph(d.x, d.y);
+      this.spawnEntryTelegraph(safeX, d.y);
     }
   }
 
   private spawnEntryTelegraph(x: number, y: number): void {
-    const marker = this.add.rectangle(x, y - 34, 14, 14, hexToInt(PALETTE.VERMILION)).setStrokeStyle(2, hexToInt(PALETTE.LAMP_AMBER)).setDepth(55);
+    const marker = this.add.rectangle(x, y - 34, 18, 18, hexToInt(PALETTE.VERMILION)).setStrokeStyle(2, hexToInt(PALETTE.LAMP_AMBER)).setDepth(55);
     const bang = makePixelText(this, x, y - 34, '!', 12, PALETTE.BONE_WHITE).setDepth(56);
-    this.time.delayedCall(650, () => {
+    const hint = makePixelText(this, x, y - 50, '预警', 10, PALETTE.LAMP_AMBER).setDepth(56);
+    this.time.delayedCall(800, () => {
       marker.destroy();
       bang.destroy();
+      hint.destroy();
     });
   }
 
@@ -347,6 +362,46 @@ export class BattleScene extends Phaser.Scene {
       .setDepth(114)
       .setVisible(false);
     this.bannerText = makePixelText(this, 320, 62, '', 13, PALETTE.LAMP_AMBER).setDepth(115);
+  }
+
+  private initRoom1Tutorial(enabled: boolean): void {
+    this.tutBg?.destroy();
+    this.tutText?.destroy();
+    this.tutBg = undefined;
+    this.tutText = undefined;
+    if (!enabled) {
+      this.tutStep = 99;
+      return;
+    }
+    this.tutStep = 0;
+    this.tutBg = this.add
+      .rectangle(320, 88, 360, 22, hexToInt(PALETTE.ROOF_DARK))
+      .setStrokeStyle(1, hexToInt(PALETTE.PAPER_CREAM))
+      .setDepth(15);
+    this.tutText = makePixelText(
+      this,
+      320,
+      88,
+      '墙面提示 1/3：靠近按 J 三连斩击败地面游魂',
+      11,
+      PALETTE.PAPER_CREAM
+    ).setDepth(16);
+  }
+
+  private advanceTutorial(expectedStep: number): void {
+    if (this.tutStep !== expectedStep) return;
+    this.tutStep += 1;
+    if (!this.tutText || !this.tutBg) return;
+    if (this.tutStep === 1) {
+      this.tutText.setText('墙面提示 2/3：W/空格跳起按 J 跳斩，或 U 放剑气打灯笼');
+    } else if (this.tutStep === 2) {
+      this.tutText.setText('墙面提示 3/3：敌人红光蓄力时按 L 翻滚闪避');
+    } else {
+      this.tutBg.destroy();
+      this.tutText.destroy();
+      this.tutBg = undefined;
+      this.tutText = undefined;
+    }
   }
 
   private showBanner(msg: string, color: string): void {
@@ -486,21 +541,20 @@ export class BattleScene extends Phaser.Scene {
       body.setVelocityX(this.facing * 320);
       sound.playRoll();
       this.spawnDustPuff(this.player.x, this.player.y + 28, PALETTE.PAPER_CREAM, 5);
+      this.advanceTutorial(2);
     }
 
     if (this.rollTimerMs > 0 && this.rollAfterimageMs <= 0) {
       this.rollAfterimageMs = 42;
       const ghost = this.add
-        .image(Math.round(this.player.x), Math.round(this.player.y), 'player_roll')
-        .setFlipX(this.facing < 0)
-        .setTint(hexToInt(PALETTE.SPIRIT_GLOW))
+        .rectangle(Math.round(this.player.x), Math.round(this.player.y), 20, 44, hexToInt(PALETTE.SPIRIT_MID))
         .setDepth(29);
       const streak = this.add
         .rectangle(Math.round(this.player.x - this.facing * 8), Math.round(this.player.y + 8), 22, 6, hexToInt(PALETTE.PAPER_CREAM))
         .setDepth(28);
       this.time.delayedCall(75, () => {
-        if (ghost.active) ghost.setTint(hexToInt(PALETTE.ROBE_MID));
-        if (streak.active) streak.setFillStyle(hexToInt(PALETTE.SPIRIT_MID)).setSize(12, 4);
+        if (ghost.active) ghost.setFillStyle(hexToInt(PALETTE.ROBE_MID)).setSize(14, 34);
+        if (streak.active) streak.setFillStyle(hexToInt(PALETTE.SPIRIT_GLOW)).setSize(12, 4);
       });
       this.time.delayedCall(160, () => {
         ghost.destroy();
@@ -596,9 +650,17 @@ export class BattleScene extends Phaser.Scene {
     }
 
     let hitAny = false;
+    const pBody = this.player.body as Phaser.Physics.Arcade.Body;
+    const onGround = pBody.blocked.down || pBody.touching.down;
+    const verticalReach = onGround ? 48 : 74;
+    const hitY = onGround ? this.player.y : this.player.y - 10;
+    const isFinisher = this.comboStep >= weapon.comboSteps;
+    const kbMult = isFinisher ? 1.35 : 1;
+
     for (const e of [...this.enemies]) {
-      if (Math.abs(e.sprite.x - hitX) <= slashW * 0.6 + e.config.width * 0.4 && Math.abs(e.sprite.y - this.player.y) <= 44) {
-        this.damageEnemy(e, damage, isCrit, weapon.knockbackX * this.facing, weapon.knockbackY, true);
+      const horizReach = (onGround ? slashW * 0.62 : slashW * 0.74) + e.config.width * 0.42;
+      if (Math.abs(e.sprite.x - hitX) <= horizReach && Math.abs(e.sprite.y - hitY) <= verticalReach) {
+        this.damageEnemy(e, damage, isCrit, weapon.knockbackX * this.facing * kbMult, weapon.knockbackY, true);
         hitAny = true;
       }
     }
@@ -606,19 +668,26 @@ export class BattleScene extends Phaser.Scene {
     // 检查是否打中房间机关
     for (const pr of this.props) {
       if (pr.triggered) continue;
-      if (Math.abs(pr.sprite.x - hitX) <= slashW * 0.6 + 16 && Math.abs(pr.sprite.y - this.player.y) <= 52) {
+      if (Math.abs(pr.sprite.x - hitX) <= slashW * 0.65 + 16 && Math.abs(pr.sprite.y - hitY) <= verticalReach + 8) {
         this.triggerProp(pr);
       }
     }
 
     if (hitAny) {
-      this.hitstopMs = isCrit || this.comboStep >= weapon.comboSteps ? 70 : 45;
+      if (!onGround) {
+        this.showFloatingText(this.player.x, this.player.y - 36, '跳斩命中!', PALETTE.LAMP_AMBER);
+        this.advanceTutorial(1);
+      } else {
+        this.advanceTutorial(0);
+      }
+      this.hitstopMs = isCrit || isFinisher ? 70 : 48;
     }
   }
 
   private performWeaponSkill(): void {
     const run = runManager.run!;
     this.skillCooldownMs = getSkillCooldownMs(run.weaponId, run.stats);
+    this.advanceTutorial(1);
     const { damage, isCrit } = calculateDamage({
       weaponId: run.weaponId,
       stats: run.stats,
@@ -797,7 +866,7 @@ export class BattleScene extends Phaser.Scene {
     kbY: number,
     isMelee: boolean
   ): void {
-    if (!e.sprite.active || e.hp <= 0) return;
+    if (!e.sprite.active || e.hp <= 0 || e.spawnGraceMs > 0) return;
     e.hp -= damage;
     sound.playHit(isCrit);
 
@@ -805,7 +874,8 @@ export class BattleScene extends Phaser.Scene {
     const kbMult = e.isBoss ? 0.35 : e.isElite && e.affix === 'iron_skin' ? 0.5 : 1.25;
     body.setVelocity(kbX * kbMult, kbY * kbMult);
     e.state = 'hurt';
-    e.stateTimerMs = 170;
+    const weapon = WEAPONS[runManager.run!.weaponId];
+    e.stateTimerMs = isMelee ? (this.comboStep >= weapon.comboSteps ? 260 : 220) : 170;
     e.sprite.setTexture(enemyTexKey(e, 'hurt'));
 
     // 受击闪白再闪红 + 微震 + 命中火花粒子 + 伤害数字跳动

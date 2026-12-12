@@ -11,7 +11,7 @@ describe('combat system', () => {
       comboStep: 1,
       rng: () => 0.99,
     });
-    expect(normal.damage).toBe(18);
+    expect(normal.damage).toBe(21);
     expect(normal.isCrit).toBe(false);
 
     const finisherCrit = calculateDamage({
@@ -20,8 +20,8 @@ describe('combat system', () => {
       comboStep: 3,
       rng: () => 0.0,
     });
-    // 18 * 1.35 * 1.75 = 42.525 -> 43
-    expect(finisherCrit.damage).toBe(43);
+    // 21 * 1.45 * 1.75 = 53.2875 -> 53
+    expect(finisherCrit.damage).toBe(53);
     expect(finisherCrit.isCrit).toBe(true);
   });
 
@@ -35,14 +35,14 @@ describe('combat system', () => {
       isCounter: true,
       rng: () => 0.99,
     });
-    // 16 * (1.8 + 0.5) = 36.8 -> 37
-    expect(counter.damage).toBe(37);
+    // 18 * (1.8 + 0.5) = 41.4 -> 41
+    expect(counter.damage).toBe(41);
   });
 
   it('scales attack cooldown and enemy stats', () => {
     const stats = createEmptyStats();
     stats.attackSpeedPct = 100;
-    expect(getAttackCooldownMs('peach_sword', stats)).toBe(130);
+    expect(getAttackCooldownMs('peach_sword', stats)).toBe(125);
 
     const layer0Scale = calculateEnemyScale(0, false, false);
     expect(layer0Scale.dmgMult).toBeLessThan(0.75);

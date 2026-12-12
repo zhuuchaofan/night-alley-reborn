@@ -29,6 +29,7 @@ export interface EnemyEntity {
   affixAura?: Phaser.GameObjects.Rectangle;
   wispAuraTimerMs: number;
   hasHitThisAttack: boolean;
+  spawnGraceMs: number;
 }
 
 export function enemyTexKey(e: EnemyEntity, state: 'idle' | 'windup' | 'atk' | 'hurt'): string {
@@ -72,14 +73,15 @@ export function spawnEnemyEntity(
     body.setAllowGravity(false);
   }
 
-  const barW = isBoss ? 84 : 40;
-  const hpBarBg = scene.add.rectangle(x, y - cfg.height / 2 - 10, barW, 5, hexToInt(PALETTE.INK_BLACK)).setDepth(50);
+  const barW = isBoss ? 92 : 48;
+  const barY = y - cfg.height / 2 - 12;
+  const hpBarBg = scene.add.rectangle(x, barY, barW, 7, hexToInt(PALETTE.INK_BLACK)).setDepth(50);
   const hpBarFill = scene.add
-    .rectangle(x - barW / 2 + 1, y - cfg.height / 2 - 10, barW - 2, 3, hexToInt(isBoss ? PALETTE.ELITE_VIOLET : PALETTE.VERMILION))
+    .rectangle(x - barW / 2 + 1, barY, barW - 2, 5, hexToInt(isBoss ? PALETTE.ELITE_VIOLET : PALETTE.VERMILION))
     .setOrigin(0, 0.5)
     .setDepth(51);
 
-  const telegraphTag = makePixelText(scene, x, y - cfg.height / 2 - 24, '', 12, PALETTE.LAMP_AMBER).setDepth(52);
+  const telegraphTag = makePixelText(scene, x, barY - 18, '', 12, PALETTE.LAMP_AMBER).setDepth(52);
   let affixTag: PixelText | undefined;
   let affixAura: Phaser.GameObjects.Rectangle | undefined;
   if (isElite && affix) {
@@ -94,7 +96,7 @@ export function spawnEnemyEntity(
     affixTag = makePixelText(
       scene,
       x,
-      y - cfg.height / 2 - 22,
+      barY - 32,
       `[${ELITE_AFFIXES[affix].name}]`,
       10,
       affixCol
@@ -126,6 +128,7 @@ export function spawnEnemyEntity(
     affixAura,
     wispAuraTimerMs: 2200,
     hasHitThisAttack: false,
+    spawnGraceMs: 800,
   };
 }
 
@@ -142,18 +145,30 @@ export function updateEnemyEntity(
   const dy = playerY - e.sprite.y;
   const dist = Math.hypot(dx, dy);
 
-  // 更新头顶血条与标签位置
-  const barW = e.isBoss ? 84 : 40;
-  const topY = e.sprite.y - e.config.height / 2 - 10;
+  // 更新头顶血条与标签位置（加大血条并与蓄力/词缀提示错开）
+  const barW = e.isBoss ? 92 : 48;
+  const topY = e.sprite.y - e.config.height / 2 - 12;
   e.hpBarBg.setPosition(Math.round(e.sprite.x), Math.round(topY));
   e.hpBarFill.setPosition(Math.round(e.sprite.x - barW / 2 + 1), Math.round(topY));
   e.hpBarFill.width = Math.max(0, Math.round(((barW - 2) * e.hp) / e.maxHp));
-  e.telegraphTag.setPosition(Math.round(e.sprite.x), Math.round(topY - 12));
+  e.telegraphTag.setPosition(Math.round(e.sprite.x), Math.round(topY - 18));
   if (e.affixTag) {
-    e.affixTag.setPosition(Math.round(e.sprite.x), Math.round(topY - 24));
+    e.affixTag.setPosition(Math.round(e.sprite.x), Math.round(topY - 32));
   }
   if (e.affixAura) {
     e.affixAura.setPosition(Math.round(e.sprite.x), Math.round(e.sprite.y));
+  }
+
+  // 刷新保护期（0.8 秒无敌/不动，防止贴脸偷袭；闪烁可见性保持纯调色板色数）
+  if (e.spawnGraceMs > 0) {
+    e.spawnGraceMs = Math.max(0, e.spawnGraceMs - dtMs);
+    body.setVelocityX(0);
+    if (e.id === 'paper_lantern') body.setVelocityY(0);
+    e.sprite.setVisible(Math.floor(e.spawnGraceMs / 90) % 2 === 0);
+    if (e.spawnGraceMs <= 0) {
+      e.sprite.setVisible(true);
+    }
+    return;
   }
 
   // Boss 二阶段检测
@@ -241,8 +256,8 @@ export function updateEnemyEntity(
   body.setVelocityX(e.facing * moveSpd);
 
   if (e.id === 'paper_lantern') {
-    const targetY = Math.max(96, Math.min(240, playerY - 48));
-    body.setVelocityY((targetY - e.sprite.y) * 1.4);
+    const targetY = Math.max(150, Math.min(262, playerY - 14));
+    body.setVelocityY((targetY - e.sprite.y) * 1.6);
   }
 }
 
