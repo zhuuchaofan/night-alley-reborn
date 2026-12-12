@@ -1,0 +1,899 @@
+import Phaser from 'phaser';
+import { ELITE_AFFIX_IDS, REGULAR_ENEMY_IDS } from '../data/enemies';
+import { hexToInt, PALETTE } from '../data/palette';
+import { ROOM_TEMPLATES } from '../data/rooms';
+import { WEAPONS } from '../data/weapons';
+import { sound } from '../systems/audio';
+import { showBuildPanelOverlay, showPauseOverlay, showUpgradeDraftOverlay } from '../systems/battleOverlays';
+import { calculateDamage, getAttackCooldownMs, getSkillCooldownMs } from '../systems/combat';
+import { destroyEnemyEntity, EnemyEntity, spawnEnemyEntity, updateEnemyEntity } from '../systems/enemyAI';
+import { runManager } from '../systems/runState';
+import { TouchControls } from '../systems/touchControls';
+import { addMuteButton, makePixelButton, makePixelText } from '../systems/uiHelpers';
+import { EnemyId, PropType } from '../types';
+
+interface Projectile {
+  sprite: Phaser.Physics.Arcade.Sprite;
+  fromPlayer: boolean;
+  damage: number;
+  isCrit: boolean;
+  pierceLeft: number;
+  hitSet: Set<EnemyEntity>;
+  lifeMs: number;
+}
+
+interface RoomProp {
+  type: PropType;
+  sprite: Phaser.Physics.Arcade.Sprite;
+  triggered: boolean;
+  falling?: boolean;
+  cooldownMs: number;
+}
+
+export class BattleScene extends Phaser.Scene {
+  private player!: Phaser.Physics.Arcade.Sprite;
+  private platforms!: Phaser.Physics.Arcade.StaticGroup;
+  private oneWayPlatforms!: Phaser.Physics.Arcade.StaticGroup;
+  private enemies: EnemyEntity[] = [];
+  private projectiles: Projectile[] = [];
+  private props: RoomProp[] = [];
+
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  private touch!: TouchControls;
+
+  // 动作手感状态
+  private facing = 1;
+  private coyoteTimerMs = 0;
+  private jumpBufferMs = 0;
+  private attackBufferMs = 0;
+  private attackCooldownMs = 0;
+  private attackAnimMs = 0;
+  private comboStep = 0;
+  private comboResetMs = 0;
+  private rollTimerMs = 0;
+  private rollCooldownMs = 0;
+  private skillCooldownMs = 0;
+  private blockTimerMs = 0;
+  private invulnTimerMs = 0;
+  private hitstopMs = 0;
+  private roomCleared = false;
+  private paused = false;
+  private overlay?: Phaser.GameObjects.Container;
+
+  // HUD 元素
+  private hpFill!: Phaser.GameObjects.Rectangle;
+  private hpText!: Phaser.GameObjects.Text;
+  private skillText!: Phaser.GameObjects.Text;
+  private rollText!: Phaser.GameObjects.Text;
+  private coinText!: Phaser.GameObjects.Text;
+  private bannerText!: Phaser.GameObjects.Text;
+
+  constructor() {
+    super('BattleScene');
+  }
+
+  public create(): void {
+    const run = runManager.run;
+    if (!run) {
+      this.scene.start('MenuScene');
+      return;
+    }
+
+    this.enemies = [];
+    this.projectiles = [];
+    this.props = [];
+    this.roomCleared = false;
+    this.paused = false;
+    this.hitstopMs = 0;
+    this.invulnTimerMs = 0;
+    this.rollTimerMs = 0;
+    this.blockTimerMs = 0;
+
+    const node = runManager.getCurrentNode()!;
+    const room = ROOM_TEMPLATES[node.roomTheme];
+
+    // 背景与主题色块（纯调色板实色）
+    this.add.rectangle(320, 180, 640, 360, hexToInt(room.skyColor));
+    this.add.rectangle(320, 210, 640, 220, hexToInt(room.wallColor));
+    this.drawRoomDecor(room.id, room.accentColor);
+
+    // 平台碰撞组
+    this.platforms = this.physics.add.staticGroup();
+    this.oneWayPlatforms = this.physics.add.staticGroup();
+
+    room.platforms.forEach((p) => {
+      const group = p.oneWay ? this.oneWayPlatforms : this.platforms;
+      for (let tx = p.x; tx < p.x + p.w; tx += 16) {
+        for (let ty = p.y; ty < p.y + p.h; ty += 16) {
+          const tex = p.oneWay ? 'tile_platform' : 'tile_brick';
+          const tile = group.create(tx + 8, ty + 8, tex) as Phaser.Physics.Arcade.Sprite;
+          tile.refreshBody();
+          if (p.oneWay) break;
+        }
+      }
+    });
+
+    // 玩家 (36x58)
+    this.player = this.physics.add.sprite(room.playerSpawn.x, room.playerSpawn.y, 'player_idle_0');
+    this.player.setCollideWorldBounds(true).setDepth(30);
+    const pBody = this.player.body as Phaser.Physics.Arcade.Body;
+    pBody.setSize(22, 54).setOffset(7, 4);
+
+    this.physics.add.collider(this.player, this.platforms);
+    this.physics.add.collider(
+      this.player,
+      this.oneWayPlatforms,
+      undefined,
+      (pl, plat) => {
+        const pb = (pl as Phaser.Physics.Arcade.Sprite).body as Phaser.Physics.Arcade.Body;
+        const tb = (plat as Phaser.Physics.Arcade.Sprite).body as Phaser.Physics.Arcade.Body;
+        return pb.velocity.y >= 0 && pb.bottom <= tb.top + 10;
+      }
+    );
+
+    // 房间机关
+    room.props.forEach((pr) => this.spawnRoomProp(pr.type, pr.x, pr.y));
+
+    // 敌人生成
+    this.spawnRoomEnemies(node.type, node.layer, room.spawnPoints);
+
+    // 输入绑定
+    const kb = this.input.keyboard!;
+    this.keys = kb.addKeys('A,D,W,S,J,K,L,U,E,Z,X,C,LEFT,RIGHT,UP,SPACE,SHIFT,ESC,TAB') as Record<
+      string,
+      Phaser.Input.Keyboard.Key
+    >;
+    this.touch = new TouchControls(this);
+
+    // HUD
+    this.buildHUD(room.name, node.layer + 1, node.type === 'boss');
+
+    if (node.type === 'boss') {
+      sound.playBossWarning();
+      this.showBanner('巡夜魇王现身 · 死战！', PALETTE.ELITE_VIOLET);
+    } else if (node.type === 'elite') {
+      this.showBanner(`精英夜巡 · ${room.name}`, PALETTE.ELITE_VIOLET);
+    } else {
+      this.showBanner(`${room.name} · 拔刀守夜！`, PALETTE.LAMP_AMBER);
+    }
+  }
+
+  private drawRoomDecor(theme: string, accent: string): void {
+    const accentInt = hexToInt(accent);
+    // 主题背景轮廓（无 alpha，纯色）
+    if (theme === 'alley' || theme === 'back_alley') {
+      this.add.rectangle(160, 190, 6, 200, hexToInt(PALETTE.STONE_PALE));
+      this.add.rectangle(160, 96, 18, 8, accentInt);
+      this.add.rectangle(480, 190, 6, 200, hexToInt(PALETTE.STONE_PALE));
+      this.add.rectangle(480, 96, 18, 8, accentInt);
+    } else if (theme === 'market') {
+      this.add.rectangle(152, 224, 128, 12, accentInt);
+      this.add.rectangle(488, 224, 128, 12, accentInt);
+    } else if (theme === 'shrine' || theme === 'boss_altar') {
+      this.add.rectangle(96, 180, 18, 220, hexToInt(PALETTE.CRIMSON_DARK));
+      this.add.rectangle(544, 180, 18, 220, hexToInt(PALETTE.CRIMSON_DARK));
+      this.add.rectangle(320, 130, 64, 40, hexToInt(PALETTE.WOOD_DARK)).setStrokeStyle(2, accentInt);
+    } else if (theme === 'rooftop') {
+      this.add.circle(540, 66, 20, hexToInt(PALETTE.PAPER_CREAM));
+    }
+  }
+
+  private spawnRoomProp(type: PropType, x: number, y: number): void {
+    const tex =
+      type === 'oil_barrel'
+        ? 'prop_oil_barrel'
+        : type === 'lantern_trap'
+          ? 'prop_lantern_trap'
+          : 'prop_floor_spike';
+    const sprite = this.physics.add.sprite(x, y, tex).setDepth(20);
+    const body = sprite.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false).setImmovable(true);
+    this.props.push({ type, sprite, triggered: false, cooldownMs: 0 });
+  }
+
+  private spawnRoomEnemies(
+    nodeType: string,
+    layer: number,
+    spawnPoints: { x: number; y: number }[]
+  ): void {
+    if (nodeType === 'boss') {
+      const boss = spawnEnemyEntity(this, 'boss_nightmare', 480, 250, layer, false);
+      this.bindEnemyPhysics(boss);
+      this.enemies.push(boss);
+      return;
+    }
+
+    const count = nodeType === 'elite' ? 2 : Math.min(4, 2 + Math.floor(layer / 2));
+    for (let i = 0; i < count; i++) {
+      const pt = spawnPoints[i % spawnPoints.length];
+      const enemyId: EnemyId =
+        layer === 0 && i === 0
+          ? 'wandering_spirit'
+          : REGULAR_ENEMY_IDS[(layer + i) % REGULAR_ENEMY_IDS.length];
+      const isElite = nodeType === 'elite' && i === 0;
+      const affix = isElite ? ELITE_AFFIX_IDS[(layer + i) % ELITE_AFFIX_IDS.length] : undefined;
+      const e = spawnEnemyEntity(this, enemyId, pt.x, pt.y, layer, isElite, affix);
+      this.bindEnemyPhysics(e);
+      this.enemies.push(e);
+    }
+  }
+
+  private bindEnemyPhysics(e: EnemyEntity): void {
+    this.physics.add.collider(e.sprite, this.platforms);
+    this.physics.add.collider(e.sprite, this.oneWayPlatforms, undefined, (en, plat) => {
+      const eb = (en as Phaser.Physics.Arcade.Sprite).body as Phaser.Physics.Arcade.Body;
+      const tb = (plat as Phaser.Physics.Arcade.Sprite).body as Phaser.Physics.Arcade.Body;
+      return eb.velocity.y >= 0 && eb.bottom <= tb.top + 10;
+    });
+  }
+
+  private buildHUD(roomName: string, stageNum: number, isBoss: boolean): void {
+    const run = runManager.run!;
+    const weapon = WEAPONS[run.weaponId];
+
+    // 顶部 HUD 实色条
+    this.add.rectangle(320, 18, 640, 36, hexToInt(PALETTE.INK_BLACK)).setScrollFactor(0).setDepth(100);
+    this.add.rectangle(78, 14, 124, 12, hexToInt(PALETTE.CRIMSON_DARK)).setScrollFactor(0).setDepth(101);
+    this.hpFill = this.add
+      .rectangle(17, 14, 122, 10, hexToInt(PALETTE.VERMILION))
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(102);
+    this.hpText = makePixelText(this, 78, 14, `${run.hp}/${run.maxHp}`, 10, PALETTE.BONE_WHITE)
+      .setScrollFactor(0)
+      .setDepth(103);
+
+    makePixelText(this, 16, 28, `${weapon.name}`, 10, PALETTE.LAMP_AMBER, 0, 0.5).setScrollFactor(0).setDepth(103);
+    this.skillText = makePixelText(this, 96, 28, '技:就绪', 10, PALETTE.SPIRIT_GLOW, 0, 0.5).setScrollFactor(0).setDepth(103);
+    this.rollText = makePixelText(this, 166, 28, '滚:就绪', 10, PALETTE.PAPER_CREAM, 0, 0.5).setScrollFactor(0).setDepth(103);
+
+    makePixelText(
+      this,
+      320,
+      12,
+      `第${stageNum}/8关 · ${roomName}${isBoss ? ' [首领]' : ''}`,
+      11,
+      PALETTE.BONE_WHITE
+    )
+      .setScrollFactor(0)
+      .setDepth(103);
+
+    const upCount = Object.values(run.upgrades).reduce((a, b) => a + b, 0);
+    this.coinText = makePixelText(
+      this,
+      320,
+      27,
+      `铜钱:${run.coins}  强化:${upCount}  杀敌:${run.kills}`,
+      10,
+      PALETTE.GOLD_MID
+    )
+      .setScrollFactor(0)
+      .setDepth(103);
+
+    const buildBtn = makePixelButton(this, 492, 18, 52, 22, '构筑', () => this.openBuildOverlay(), { fontSize: 10 });
+    buildBtn.bg.setDepth(105);
+    buildBtn.text.setDepth(106);
+    const pauseBtn = makePixelButton(this, 548, 18, 52, 22, '暂停', () => this.togglePause(), { fontSize: 10 });
+    pauseBtn.bg.setDepth(105);
+    pauseBtn.text.setDepth(106);
+    addMuteButton(this, 606, 18);
+
+    this.bannerText = makePixelText(this, 320, 62, '', 13, PALETTE.LAMP_AMBER).setDepth(115);
+  }
+
+  private showBanner(msg: string, color: string): void {
+    this.bannerText.setText(msg).setColor(color);
+    this.time.delayedCall(2000, () => {
+      if (this.bannerText.active) this.bannerText.setText('');
+    });
+  }
+
+  private refreshHUD(): void {
+    const run = runManager.run!;
+    this.hpFill.width = Math.max(0, Math.round((122 * run.hp) / run.maxHp));
+    this.hpText.setText(`${run.hp}/${run.maxHp}`);
+    this.skillText.setText(this.skillCooldownMs > 0 ? `技:${(this.skillCooldownMs / 1000).toFixed(1)}s` : '技:就绪');
+    this.rollText.setText(this.rollCooldownMs > 0 ? `滚:${(this.rollCooldownMs / 1000).toFixed(1)}s` : '滚:就绪');
+    const upCount = Object.values(run.upgrades).reduce((a, b) => a + b, 0);
+    this.coinText.setText(`铜钱:${run.coins}  强化:${upCount}  杀敌:${run.kills}`);
+  }
+
+  public update(_time: number, delta: number): void {
+    if (!runManager.run) return;
+
+    if (Phaser.Input.Keyboard.JustDown(this.keys.ESC)) {
+      this.togglePause();
+      return;
+    }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.TAB)) {
+      this.openBuildOverlay();
+      return;
+    }
+    if (this.paused || this.roomCleared) {
+      this.touch.consumeFrameEdges();
+      return;
+    }
+
+    // 命中停顿
+    if (this.hitstopMs > 0) {
+      this.hitstopMs -= delta;
+      return;
+    }
+
+    this.handlePlayerTimers(delta);
+    this.handlePlayerMovementAndActions();
+    this.updatePlayerAnimation();
+    this.updateEnemies(delta);
+    this.updateProjectiles(delta);
+    this.updateProps(delta);
+    this.refreshHUD();
+    this.touch.consumeFrameEdges();
+  }
+
+  private handlePlayerTimers(dt: number): void {
+    this.coyoteTimerMs = Math.max(0, this.coyoteTimerMs - dt);
+    this.jumpBufferMs = Math.max(0, this.jumpBufferMs - dt);
+    this.attackBufferMs = Math.max(0, this.attackBufferMs - dt);
+    this.attackCooldownMs = Math.max(0, this.attackCooldownMs - dt);
+    this.attackAnimMs = Math.max(0, this.attackAnimMs - dt);
+    this.comboResetMs = Math.max(0, this.comboResetMs - dt);
+    if (this.comboResetMs === 0) this.comboStep = 0;
+    this.rollTimerMs = Math.max(0, this.rollTimerMs - dt);
+    this.rollCooldownMs = Math.max(0, this.rollCooldownMs - dt);
+    this.skillCooldownMs = Math.max(0, this.skillCooldownMs - dt);
+    this.blockTimerMs = Math.max(0, this.blockTimerMs - dt);
+    this.invulnTimerMs = Math.max(0, this.invulnTimerMs - dt);
+  }
+
+  private handlePlayerMovementAndActions(): void {
+    const run = runManager.run!;
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    const onGround = body.blocked.down || body.touching.down;
+    if (onGround) this.coyoteTimerMs = 100;
+
+    const leftDown = this.keys.A.isDown || this.keys.LEFT.isDown || this.touch.state.left;
+    const rightDown = this.keys.D.isDown || this.keys.RIGHT.isDown || this.touch.state.right;
+
+    const jumpJust =
+      Phaser.Input.Keyboard.JustDown(this.keys.W) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.K) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.X) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.SPACE) ||
+      this.touch.state.jumpJustPressed;
+    if (jumpJust) this.jumpBufferMs = 120;
+
+    const jumpHeld =
+      this.keys.W.isDown || this.keys.K.isDown || this.keys.X.isDown || this.keys.SPACE.isDown || this.touch.state.jumpHeld;
+
+    const atkJust =
+      Phaser.Input.Keyboard.JustDown(this.keys.J) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.Z) ||
+      this.touch.state.attackJustPressed;
+    if (atkJust) this.attackBufferMs = 120;
+
+    const rollJust =
+      Phaser.Input.Keyboard.JustDown(this.keys.L) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.SHIFT) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.C) ||
+      this.touch.state.rollJustPressed;
+
+    const skillJust =
+      Phaser.Input.Keyboard.JustDown(this.keys.U) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.E) ||
+      this.touch.state.skillJustPressed;
+
+    // 翻滚：可取消攻击后摇
+    if (rollJust && this.rollCooldownMs <= 0 && this.rollTimerMs <= 0) {
+      this.rollTimerMs = 260;
+      this.rollCooldownMs = 650;
+      this.invulnTimerMs = Math.max(this.invulnTimerMs, 320);
+      this.attackAnimMs = 0;
+      if (leftDown) this.facing = -1;
+      else if (rightDown) this.facing = 1;
+      body.setVelocityX(this.facing * 320);
+      sound.playRoll();
+      this.spawnSolidBurst(this.player.x, this.player.y + 20, PALETTE.PAPER_CREAM, 5);
+    }
+
+    if (this.rollTimerMs <= 0) {
+      const moveSpeed = 168 * (1 + run.stats.moveSpeedPct / 100);
+      if (leftDown) {
+        this.facing = -1;
+        body.setVelocityX(-moveSpeed);
+      } else if (rightDown) {
+        this.facing = 1;
+        body.setVelocityX(moveSpeed);
+      } else {
+        body.setVelocityX(0);
+      }
+    }
+
+    // 跳跃（土狼时间 + 输入缓冲 + 可变高度）
+    if (this.jumpBufferMs > 0 && this.coyoteTimerMs > 0) {
+      body.setVelocityY(-430);
+      this.jumpBufferMs = 0;
+      this.coyoteTimerMs = 0;
+      sound.playJump();
+    }
+    if (!jumpHeld && body.velocity.y < -150) {
+      body.setVelocityY(body.velocity.y * 0.65);
+    }
+
+    // 攻击（输入缓冲）
+    if (this.attackBufferMs > 0 && this.attackCooldownMs <= 0 && this.rollTimerMs <= 0) {
+      this.attackBufferMs = 0;
+      this.performPrimaryAttack();
+    }
+
+    // 武器技能
+    if (skillJust && this.skillCooldownMs <= 0 && this.rollTimerMs <= 0) {
+      this.performWeaponSkill();
+    }
+  }
+
+  private performPrimaryAttack(): void {
+    const run = runManager.run!;
+    const weapon = WEAPONS[run.weaponId];
+    this.comboStep = (this.comboStep % weapon.comboSteps) + 1;
+    this.comboResetMs = 850;
+    this.attackCooldownMs = getAttackCooldownMs(run.weaponId, run.stats);
+    this.attackAnimMs = 180;
+    sound.playSwing();
+
+    const { damage, isCrit } = calculateDamage({
+      weaponId: run.weaponId,
+      stats: run.stats,
+      comboStep: this.comboStep,
+    });
+
+    if (weapon.isRanged) {
+      const count = 1 + run.stats.extraProjectiles;
+      for (let i = 0; i < count; i++) {
+        const vy = (i - (count - 1) / 2) * 38;
+        this.spawnPlayerProjectile(
+          this.player.x + this.facing * 20,
+          this.player.y - 4,
+          this.facing * 350,
+          vy,
+          'proj_talisman',
+          damage,
+          isCrit,
+          1 + run.stats.pierceCount
+        );
+      }
+      return;
+    }
+
+    // 近战或音波攻击判定
+    const hitX = run.weaponId === 'soul_bell' ? this.player.x : this.player.x + this.facing * (weapon.range * 0.55);
+    const slashW = run.weaponId === 'soul_bell' ? weapon.range * 2 : weapon.range;
+    const slashColor = isCrit ? PALETTE.LAMP_AMBER : PALETTE.BONE_WHITE;
+    const slashRect = this.add.rectangle(hitX, this.player.y - 4, slashW, 30, hexToInt(slashColor)).setDepth(35);
+    this.time.delayedCall(75, () => slashRect.destroy());
+
+    let hitAny = false;
+    for (const e of [...this.enemies]) {
+      if (Math.abs(e.sprite.x - hitX) <= slashW * 0.6 + e.config.width * 0.4 && Math.abs(e.sprite.y - this.player.y) <= 44) {
+        this.damageEnemy(e, damage, isCrit, weapon.knockbackX * this.facing, weapon.knockbackY, true);
+        hitAny = true;
+      }
+    }
+
+    // 检查是否打中房间机关
+    for (const pr of this.props) {
+      if (pr.triggered) continue;
+      if (Math.abs(pr.sprite.x - hitX) <= slashW * 0.6 + 16 && Math.abs(pr.sprite.y - this.player.y) <= 52) {
+        this.triggerProp(pr);
+      }
+    }
+
+    if (hitAny) {
+      this.hitstopMs = isCrit || this.comboStep >= weapon.comboSteps ? 70 : 45;
+    }
+  }
+
+  private performWeaponSkill(): void {
+    const run = runManager.run!;
+    this.skillCooldownMs = getSkillCooldownMs(run.weaponId, run.stats);
+    const { damage, isCrit } = calculateDamage({
+      weaponId: run.weaponId,
+      stats: run.stats,
+      comboStep: 1,
+      isSkill: true,
+    });
+
+    if (run.weaponId === 'peach_sword') {
+      sound.playSwing();
+      this.spawnPlayerProjectile(
+        this.player.x + this.facing * 24,
+        this.player.y - 4,
+        this.facing * 300,
+        0,
+        'proj_sword_wave',
+        damage,
+        isCrit,
+        5
+      );
+    } else if (run.weaponId === 'talisman') {
+      sound.playSwing();
+      [-80, -40, 0, 40, 80].forEach((vy) => {
+        this.spawnPlayerProjectile(
+          this.player.x + this.facing * 18,
+          this.player.y - 4,
+          this.facing * 320,
+          vy,
+          'proj_talisman',
+          Math.round(damage * 0.72),
+          isCrit,
+          2 + run.stats.pierceCount
+        );
+      });
+    } else if (run.weaponId === 'umbrella') {
+      this.blockTimerMs = 900;
+      sound.playBlock();
+      const shield = this.add
+        .rectangle(this.player.x + this.facing * 12, this.player.y, 12, 48, hexToInt(PALETTE.LAMP_AMBER))
+        .setDepth(36);
+      this.time.delayedCall(220, () => shield.destroy());
+      this.showFloatingText(this.player.x, this.player.y - 38, '撑伞格挡!', PALETTE.LAMP_AMBER);
+    } else if (run.weaponId === 'soul_bell') {
+      sound.playBlock();
+      const ring = this.add.rectangle(this.player.x, this.player.y, 190, 84, hexToInt(PALETTE.SPIRIT_GLOW)).setDepth(28);
+      this.time.delayedCall(120, () => ring.destroy());
+      for (const e of [...this.enemies]) {
+        if (Math.abs(e.sprite.x - this.player.x) <= 115 && Math.abs(e.sprite.y - this.player.y) <= 75) {
+          this.damageEnemy(e, damage, isCrit, (e.sprite.x >= this.player.x ? 1 : -1) * 180, -90, false);
+        }
+      }
+    }
+  }
+
+  private spawnPlayerProjectile(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    tex: string,
+    damage: number,
+    isCrit: boolean,
+    pierceLeft: number
+  ): void {
+    const sp = this.physics.add.sprite(x, y, tex).setDepth(32);
+    const body = sp.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false).setVelocity(vx, vy);
+    sp.setFlipX(vx < 0);
+    this.projectiles.push({
+      sprite: sp,
+      fromPlayer: true,
+      damage,
+      isCrit,
+      pierceLeft,
+      hitSet: new Set(),
+      lifeMs: 1600,
+    });
+  }
+
+  private updatePlayerAnimation(): void {
+    this.player.setFlipX(this.facing < 0);
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    const onGround = body.blocked.down || body.touching.down;
+
+    // 无敌帧闪烁（纯色切换，不用 alpha）
+    if (this.invulnTimerMs > 0 && Math.floor(this.invulnTimerMs / 60) % 2 === 0) {
+      this.player.setTexture('player_hurt');
+      return;
+    }
+
+    if (this.rollTimerMs > 0) {
+      this.player.setTexture('player_roll');
+    } else if (this.attackAnimMs > 0) {
+      this.player.setTexture(this.comboStep % 2 === 1 ? 'player_atk_0' : 'player_atk_1');
+    } else if (!onGround) {
+      this.player.setTexture('player_jump');
+    } else if (Math.abs(body.velocity.x) > 10) {
+      const frame = Math.floor(this.time.now / 140) % 2;
+      this.player.setTexture(frame === 0 ? 'player_run_0' : 'player_run_1');
+    } else {
+      const frame = Math.floor(this.time.now / 360) % 2;
+      this.player.setTexture(frame === 0 ? 'player_idle_0' : 'player_idle_1');
+    }
+  }
+
+  private updateEnemies(dt: number): void {
+    for (const e of [...this.enemies]) {
+      updateEnemyEntity(e, dt, this.player.x, this.player.y, {
+        onSpawnWisp: (x, y, vx, vy, dmg, isBossOrb) => {
+          const sp = this.physics.add.sprite(x, y, isBossOrb ? 'proj_boss_orb' : 'proj_wisp').setDepth(32);
+          (sp.body as Phaser.Physics.Arcade.Body).setAllowGravity(false).setVelocity(vx, vy);
+          this.projectiles.push({
+            sprite: sp,
+            fromPlayer: false,
+            damage: dmg,
+            isCrit: false,
+            pierceLeft: 1,
+            hitSet: new Set(),
+            lifeMs: 2600,
+          });
+        },
+        onShockwave: (x, y, radius, dmg) => {
+          sound.playExplosion();
+          const wave = this.add.rectangle(x, y, radius * 2, 16, hexToInt(PALETTE.EMBER_ORANGE)).setDepth(28);
+          this.time.delayedCall(150, () => wave.destroy());
+          if (Math.abs(this.player.x - x) <= radius && Math.abs(this.player.y + 26 - y) <= 26) {
+            this.damagePlayer(dmg, x);
+          }
+        },
+        onBossPhase2: () => {
+          sound.playBossWarning();
+          this.showBanner('魇王二阶段 · 狂煞降临！', PALETTE.VERMILION);
+        },
+        onMeleeHitPlayer: (dmg, srcX) => {
+          this.damagePlayer(dmg, srcX);
+        },
+      });
+    }
+  }
+
+  private damageEnemy(
+    e: EnemyEntity,
+    damage: number,
+    isCrit: boolean,
+    kbX: number,
+    kbY: number,
+    isMelee: boolean
+  ): void {
+    if (!e.sprite.active || e.hp <= 0) return;
+    e.hp -= damage;
+    sound.playHit(isCrit);
+
+    const body = e.sprite.body as Phaser.Physics.Arcade.Body;
+    const kbMult = e.isBoss ? 0.25 : e.isElite && e.affix === 'iron_skin' ? 0.45 : 1;
+    body.setVelocity(kbX * kbMult, kbY * kbMult);
+    e.state = 'hurt';
+    e.stateTimerMs = 150;
+    e.sprite.setTexture(`${e.id}_hurt`);
+
+    this.showFloatingText(e.sprite.x, e.sprite.y - 24, isCrit ? `${damage}!` : `${damage}`, isCrit ? PALETTE.LAMP_AMBER : PALETTE.BONE_WHITE);
+    this.spawnSolidBurst(e.sprite.x, e.sprite.y, isCrit ? PALETTE.LAMP_AMBER : PALETTE.VERMILION, 6);
+
+    // 精英阴刺词缀反伤
+    if (isMelee && e.isElite && e.affix === 'thorns') {
+      this.damagePlayer(4, e.sprite.x);
+    }
+
+    if (e.hp <= 0) {
+      sound.playKill();
+      const run = runManager.run!;
+      run.kills += 1;
+      run.coins += e.config.coinDrop + (e.isElite ? 10 : 0);
+      if (run.stats.lifestealFlat > 0) {
+        run.hp = Math.min(run.maxHp, run.hp + run.stats.lifestealFlat);
+      }
+      this.spawnSolidBurst(e.sprite.x, e.sprite.y, PALETTE.SPIRIT_GLOW, 10);
+      destroyEnemyEntity(e);
+      this.enemies = this.enemies.filter((item) => item !== e);
+      this.checkRoomClear();
+    }
+  }
+
+  private damagePlayer(amount: number, sourceX: number): void {
+    if (this.invulnTimerMs > 0 || this.roomCleared) return;
+    const run = runManager.run!;
+
+    // 油纸伞撑伞格挡反击
+    if (this.blockTimerMs > 0) {
+      sound.playBlock();
+      this.blockTimerMs = 0;
+      this.invulnTimerMs = 350;
+      this.showFloatingText(this.player.x, this.player.y - 36, '完美弹反!', PALETTE.LAMP_AMBER);
+      const { damage, isCrit } = calculateDamage({
+        weaponId: run.weaponId,
+        stats: run.stats,
+        comboStep: 1,
+        isCounter: true,
+      });
+      for (const e of [...this.enemies]) {
+        if (Math.abs(e.sprite.x - this.player.x) <= 110) {
+          this.damageEnemy(e, damage, isCrit, (e.sprite.x >= this.player.x ? 1 : -1) * 220, -90, false);
+        }
+      }
+      return;
+    }
+
+    run.hp = Math.max(0, run.hp - amount);
+    this.invulnTimerMs = 650;
+    sound.playPlayerHurt();
+    this.showFloatingText(this.player.x, this.player.y - 30, `-${amount}`, PALETTE.VERMILION);
+
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    const dir = this.player.x >= sourceX ? 1 : -1;
+    body.setVelocity(dir * 160, -140);
+
+    if (run.hp <= 0) {
+      this.player.setTexture('player_dead');
+      this.roomCleared = true;
+      this.time.delayedCall(700, () => {
+        this.scene.start('ResultScene', { victory: false });
+      });
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (const p of [...this.projectiles]) {
+      p.lifeMs -= dt;
+      if (p.lifeMs <= 0 || p.sprite.x < -20 || p.sprite.x > 660) {
+        p.sprite.destroy();
+        this.projectiles = this.projectiles.filter((x) => x !== p);
+        continue;
+      }
+
+      if (p.fromPlayer) {
+        for (const e of [...this.enemies]) {
+          if (p.hitSet.has(e)) continue;
+          if (Phaser.Geom.Intersects.RectangleToRectangle(p.sprite.getBounds(), e.sprite.getBounds())) {
+            p.hitSet.add(e);
+            this.damageEnemy(e, p.damage, p.isCrit, (p.sprite.body as Phaser.Physics.Arcade.Body).velocity.x > 0 ? 90 : -90, -30, false);
+            p.pierceLeft -= 1;
+            if (p.pierceLeft <= 0) {
+              p.sprite.destroy();
+              this.projectiles = this.projectiles.filter((x) => x !== p);
+              break;
+            }
+          }
+        }
+        // 投射物也能引爆油桶/打落吊灯
+        for (const pr of this.props) {
+          if (!pr.triggered && pr.type !== 'floor_spike') {
+            if (Phaser.Geom.Intersects.RectangleToRectangle(p.sprite.getBounds(), pr.sprite.getBounds())) {
+              this.triggerProp(pr);
+            }
+          }
+        }
+      } else {
+        if (Phaser.Geom.Intersects.RectangleToRectangle(p.sprite.getBounds(), this.player.getBounds())) {
+          this.damagePlayer(p.damage, p.sprite.x);
+          p.sprite.destroy();
+          this.projectiles = this.projectiles.filter((x) => x !== p);
+        }
+      }
+    }
+  }
+
+  private updateProps(dt: number): void {
+    for (const pr of this.props) {
+      if (pr.cooldownMs > 0) pr.cooldownMs -= dt;
+      if (pr.type === 'floor_spike' && pr.cooldownMs <= 0) {
+        for (const e of [...this.enemies]) {
+          if (Phaser.Geom.Intersects.RectangleToRectangle(pr.sprite.getBounds(), e.sprite.getBounds())) {
+            pr.cooldownMs = 700;
+            this.damageEnemy(e, 14, false, 0, -120, false);
+          }
+        }
+      }
+      if (pr.falling && !pr.triggered) {
+        const body = pr.sprite.body as Phaser.Physics.Arcade.Body;
+        for (const e of [...this.enemies]) {
+          if (Phaser.Geom.Intersects.RectangleToRectangle(pr.sprite.getBounds(), e.sprite.getBounds())) {
+            this.damageEnemy(e, 38, true, 0, -100, false);
+          }
+        }
+        if (pr.sprite.y >= 298 || body.blocked.down) {
+          pr.triggered = true;
+          sound.playExplosion();
+          this.spawnSolidBurst(pr.sprite.x, pr.sprite.y, PALETTE.LAMP_AMBER, 10);
+          pr.sprite.destroy();
+        }
+      }
+    }
+  }
+
+  private triggerProp(pr: RoomProp): void {
+    if (pr.triggered) return;
+    if (pr.type === 'oil_barrel') {
+      pr.triggered = true;
+      sound.playExplosion();
+      this.spawnSolidBurst(pr.sprite.x, pr.sprite.y, PALETTE.EMBER_ORANGE, 14);
+      const blast = this.add.rectangle(pr.sprite.x, pr.sprite.y, 130, 90, hexToInt(PALETTE.VERMILION)).setDepth(28);
+      this.time.delayedCall(120, () => blast.destroy());
+      for (const e of [...this.enemies]) {
+        if (Math.abs(e.sprite.x - pr.sprite.x) <= 85 && Math.abs(e.sprite.y - pr.sprite.y) <= 75) {
+          this.damageEnemy(e, 42, true, (e.sprite.x >= pr.sprite.x ? 1 : -1) * 240, -140, false);
+        }
+      }
+      pr.sprite.destroy();
+    } else if (pr.type === 'lantern_trap') {
+      pr.falling = true;
+      const body = pr.sprite.body as Phaser.Physics.Arcade.Body;
+      body.setAllowGravity(true).setVelocityY(260);
+    }
+  }
+
+  private checkRoomClear(): void {
+    if (this.enemies.length > 0 || this.roomCleared) return;
+    this.roomCleared = true;
+    const node = runManager.getCurrentNode()!;
+
+    if (node.type === 'boss') {
+      this.showBanner('心魔伏诛 · 夜巷重明！', PALETTE.SPIRIT_GLOW);
+      this.time.delayedCall(900, () => {
+        this.scene.start('ResultScene', { victory: true });
+      });
+      return;
+    }
+
+    this.time.delayedCall(380, () => {
+      this.overlay = showUpgradeDraftOverlay(this, () => {
+        this.overlay = undefined;
+        this.scene.start('MapScene');
+      });
+    });
+  }
+
+  private spawnSolidBurst(x: number, y: number, color: string, count: number): void {
+    const col = hexToInt(color);
+    for (let i = 0; i < count; i++) {
+      const size = i % 2 === 0 ? 4 : 3;
+      const dot = this.add.rectangle(x, y, size, size, col).setDepth(45);
+      const vx = (Math.random() - 0.5) * 140;
+      const vy = (Math.random() - 0.8) * 140;
+      this.tweens.add({
+        targets: dot,
+        x: x + vx * 0.35,
+        y: y + vy * 0.35,
+        scaleX: 0,
+        scaleY: 0,
+        duration: 240,
+        onComplete: () => dot.destroy(),
+      });
+    }
+  }
+
+  private showFloatingText(x: number, y: number, text: string, color: string): void {
+    const t = makePixelText(this, x, y, text, 12, color).setDepth(80);
+    this.tweens.add({
+      targets: t,
+      y: y - 22,
+      duration: 420,
+      onComplete: () => t.destroy(),
+    });
+  }
+
+  private togglePause(): void {
+    if (this.roomCleared) return;
+    if (this.paused) {
+      this.paused = false;
+      this.physics.resume();
+      this.overlay?.destroy();
+      this.overlay = undefined;
+      return;
+    }
+    this.paused = true;
+    this.physics.pause();
+    this.overlay = showPauseOverlay(this, {
+      onResume: () => this.togglePause(),
+      onOpenBuild: () => {
+        this.overlay = showBuildPanelOverlay(this, () => {
+          this.paused = false;
+          this.physics.resume();
+        });
+      },
+      onRestart: () => {
+        const w = runManager.run!.weaponId;
+        runManager.startNewRun(w);
+        this.scene.restart();
+      },
+      onMainMenu: () => this.scene.start('MenuScene'),
+    });
+  }
+
+  private openBuildOverlay(): void {
+    if (this.roomCleared) return;
+    if (this.paused) return;
+    this.paused = true;
+    this.physics.pause();
+    this.overlay = showBuildPanelOverlay(this, () => {
+      this.paused = false;
+      this.physics.resume();
+    });
+  }
+}

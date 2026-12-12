@@ -1,0 +1,162 @@
+import { PALETTE } from './palette';
+import { RoomTemplate, RoomThemeId } from '../types';
+
+export const ROOM_TEMPLATES: Record<RoomThemeId, RoomTemplate> = {
+  alley: {
+    id: 'alley',
+    name: '青砖巷口',
+    skyColor: PALETTE.INK_BLACK,
+    wallColor: PALETTE.NIGHT_INDIGO,
+    floorColor: PALETTE.SHADOW_SLATE,
+    accentColor: PALETTE.LAMP_AMBER,
+    platforms: [
+      { x: 0, y: 312, w: 640, h: 48, oneWay: false },
+      { x: 112, y: 232, w: 128, h: 16, oneWay: true },
+      { x: 400, y: 216, w: 144, h: 16, oneWay: true },
+    ],
+    props: [
+      { type: 'oil_barrel', x: 320, y: 296 },
+      { type: 'lantern_trap', x: 468, y: 92 },
+    ],
+    playerSpawn: { x: 88, y: 272 },
+    spawnPoints: [
+      { x: 340, y: 272 },
+      { x: 480, y: 180 },
+      { x: 540, y: 272 },
+      { x: 176, y: 196 },
+    ],
+  },
+  market: {
+    id: 'market',
+    name: '残灯夜市街',
+    skyColor: PALETTE.INK_BLACK,
+    wallColor: PALETTE.ROOF_DARK,
+    floorColor: PALETTE.BRICK_MID,
+    accentColor: PALETTE.EMBER_ORANGE,
+    platforms: [
+      { x: 0, y: 312, w: 640, h: 48, oneWay: false },
+      { x: 80, y: 236, w: 144, h: 16, oneWay: true },
+      { x: 256, y: 180, w: 128, h: 16, oneWay: true },
+      { x: 416, y: 236, w: 144, h: 16, oneWay: true },
+    ],
+    props: [
+      { type: 'lantern_trap', x: 152, y: 96 },
+      { type: 'lantern_trap', x: 488, y: 96 },
+      { type: 'oil_barrel', x: 320, y: 164 },
+    ],
+    playerSpawn: { x: 76, y: 272 },
+    spawnPoints: [
+      { x: 320, y: 272 },
+      { x: 480, y: 200 },
+      { x: 320, y: 144 },
+      { x: 560, y: 272 },
+    ],
+  },
+  shrine: {
+    id: 'shrine',
+    name: '荒废宗祠',
+    skyColor: PALETTE.INK_BLACK,
+    wallColor: PALETTE.WOOD_DARK,
+    floorColor: PALETTE.SHADOW_SLATE,
+    accentColor: PALETTE.CINNABAR,
+    platforms: [
+      { x: 0, y: 312, w: 640, h: 48, oneWay: false },
+      { x: 224, y: 248, w: 192, h: 16, oneWay: true },
+      { x: 64, y: 184, w: 112, h: 16, oneWay: true },
+      { x: 464, y: 184, w: 112, h: 16, oneWay: true },
+    ],
+    props: [
+      { type: 'floor_spike', x: 200, y: 304 },
+      { type: 'floor_spike', x: 440, y: 304 },
+      { type: 'lantern_trap', x: 320, y: 90 },
+    ],
+    playerSpawn: { x: 84, y: 272 },
+    spawnPoints: [
+      { x: 320, y: 212 },
+      { x: 520, y: 148 },
+      { x: 540, y: 272 },
+      { x: 120, y: 148 },
+    ],
+  },
+  rooftop: {
+    id: 'rooftop',
+    name: '瓦檐高屋',
+    skyColor: PALETTE.NIGHT_INDIGO,
+    wallColor: PALETTE.ROOF_DARK,
+    floorColor: PALETTE.ROOF_LIGHT,
+    accentColor: PALETTE.SPIRIT_GLOW,
+    platforms: [
+      { x: 0, y: 312, w: 224, h: 48, oneWay: false },
+      { x: 256, y: 280, w: 128, h: 80, oneWay: false },
+      { x: 416, y: 312, w: 224, h: 48, oneWay: false },
+      { x: 112, y: 200, w: 128, h: 16, oneWay: true },
+      { x: 400, y: 200, w: 128, h: 16, oneWay: true },
+    ],
+    props: [
+      { type: 'oil_barrel', x: 320, y: 264 },
+      { type: 'lantern_trap', x: 176, y: 84 },
+      { type: 'floor_spike', x: 496, y: 304 },
+    ],
+    playerSpawn: { x: 72, y: 272 },
+    spawnPoints: [
+      { x: 320, y: 240 },
+      { x: 464, y: 164 },
+      { x: 520, y: 272 },
+      { x: 176, y: 164 },
+    ],
+  },
+  back_alley: {
+    id: 'back_alley',
+    name: '窄道后巷',
+    skyColor: PALETTE.INK_BLACK,
+    wallColor: PALETTE.SHADOW_SLATE,
+    floorColor: PALETTE.BRICK_MID,
+    accentColor: PALETTE.GOLD_MID,
+    platforms: [
+      { x: 0, y: 312, w: 640, h: 48, oneWay: false },
+      { x: 144, y: 244, w: 112, h: 16, oneWay: true },
+      { x: 384, y: 244, w: 112, h: 16, oneWay: true },
+      { x: 256, y: 172, w: 128, h: 16, oneWay: true },
+    ],
+    props: [
+      { type: 'oil_barrel', x: 200, y: 296 },
+      { type: 'oil_barrel', x: 440, y: 296 },
+      { type: 'floor_spike', x: 320, y: 304 },
+    ],
+    playerSpawn: { x: 76, y: 272 },
+    spawnPoints: [
+      { x: 320, y: 136 },
+      { x: 440, y: 208 },
+      { x: 544, y: 272 },
+      { x: 200, y: 208 },
+    ],
+  },
+  boss_altar: {
+    id: 'boss_altar',
+    name: '镇魂古坛',
+    skyColor: PALETTE.INK_BLACK,
+    wallColor: PALETTE.CRIMSON_DARK,
+    floorColor: PALETTE.SHADOW_SLATE,
+    accentColor: PALETTE.ELITE_VIOLET,
+    platforms: [
+      { x: 0, y: 312, w: 640, h: 48, oneWay: false },
+      { x: 80, y: 228, w: 112, h: 16, oneWay: true },
+      { x: 448, y: 228, w: 112, h: 16, oneWay: true },
+    ],
+    props: [
+      { type: 'lantern_trap', x: 136, y: 92 },
+      { type: 'lantern_trap', x: 504, y: 92 },
+      { type: 'oil_barrel', x: 320, y: 296 },
+    ],
+    playerSpawn: { x: 96, y: 272 },
+    spawnPoints: [{ x: 480, y: 256 }],
+  },
+};
+
+export const NORMAL_ROOM_THEMES: RoomThemeId[] = [
+  'alley',
+  'market',
+  'shrine',
+  'rooftop',
+  'back_alley',
+];

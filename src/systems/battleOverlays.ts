@@ -1,0 +1,184 @@
+import Phaser from 'phaser';
+import { hexToInt, PALETTE } from '../data/palette';
+import { UPGRADES } from '../data/upgrades';
+import { WEAPONS } from '../data/weapons';
+import { UpgradeConfig } from '../types';
+import { sound } from './audio';
+import { rollUpgradeChoices } from './build';
+import { runManager } from './runState';
+import { makePixelButton, makePixelText } from './uiHelpers';
+
+export function showUpgradeDraftOverlay(
+  scene: Phaser.Scene,
+  onPicked: (upgrade: UpgradeConfig) => void
+): Phaser.GameObjects.Container {
+  const run = runManager.run!;
+  const choices = rollUpgradeChoices(run.weaponId, run.upgrades, runManager.meta.unlockedUpgrades, 3);
+  const container = scene.add.container(0, 0).setDepth(200).setScrollFactor(0);
+
+  const backdrop = scene.add.rectangle(320, 180, 640, 360, hexToInt(PALETTE.INK_BLACK));
+  const panel = scene.add
+    .rectangle(320, 180, 588, 296, hexToInt(PALETTE.NIGHT_INDIGO))
+    .setStrokeStyle(2, hexToInt(PALETTE.GOLD_MID));
+  const title = makePixelText(scene, 320, 54, '清房赐福 · 三选一构筑', 16, PALETTE.LAMP_AMBER);
+  const sub = makePixelText(
+    scene,
+    320,
+    76,
+    `当前流派：${WEAPONS[run.weaponId].name}（已按流派加权）`,
+    11,
+    PALETTE.PAPER_CREAM
+  );
+  container.add([backdrop, panel, title, sub]);
+
+  if (choices.length === 0) {
+    const emptyTxt = makePixelText(scene, 320, 170, '构筑已满！额外获得 25 铜钱与 20 生命', 12, PALETTE.SPIRIT_GLOW);
+    const btn = makePixelButton(scene, 320, 236, 160, 34, '收下并继续', () => {
+      run.coins += 25;
+      run.hp = Math.min(run.maxHp, run.hp + 20);
+      sound.playSelectUpgrade();
+      container.destroy();
+      onPicked({
+        id: 'fallback_bonus',
+        name: '铜钱补给',
+        description: '',
+        rarity: 'common',
+        weaponTag: 'all',
+        maxStacks: 1,
+        unlockedByDefault: true,
+        effects: {},
+      });
+    });
+    container.add([emptyTxt, btn.bg, btn.text]);
+    return container;
+  }
+
+  const cardW = 174;
+  const startX = 320 - ((choices.length - 1) * 188) / 2;
+
+  choices.forEach((up, idx) => {
+    const cx = startX + idx * 188;
+    const cy = 192;
+    const borderCol =
+      up.rarity === 'legendary'
+        ? PALETTE.LAMP_AMBER
+        : up.rarity === 'rare'
+          ? PALETTE.ELITE_VIOLET
+          : PALETTE.STONE_PALE;
+
+    const card = scene.add
+      .rectangle(cx, cy, cardW, 184, hexToInt(PALETTE.SHADOW_SLATE))
+      .setStrokeStyle(2, hexToInt(borderCol))
+      .setInteractive({ useHandCursor: true });
+
+    const tagStr = up.weaponTag === 'all' ? '[通用]' : `[${WEAPONS[up.weaponTag].name}]`;
+    const rarityStr = up.rarity === 'legendary' ? '传世' : up.rarity === 'rare' ? '精良' : '寻常';
+    const tagTxt = makePixelText(scene, cx, cy - 72, `${tagStr} ${rarityStr}`, 10, borderCol);
+    const nameTxt = makePixelText(scene, cx, cy - 44, up.name, 13, PALETTE.BONE_WHITE);
+    const descTxt = scene.add
+      .text(cx, cy + 8, up.description, {
+        fontFamily: '"Courier New", Courier, monospace',
+        fontSize: '11px',
+        color: PALETTE.PAPER_CREAM,
+        align: 'center',
+        wordWrap: { width: 152 },
+      })
+      .setOrigin(0.5)
+      .setResolution(1);
+
+    const stacks = run.upgrades[up.id] ?? 0;
+    const stackTxt = makePixelText(scene, cx, cy + 68, `层数 ${stacks}/${up.maxStacks}`, 10, PALETTE.SPIRIT_GLOW);
+
+    card.on('pointerover', () => card.setFillStyle(hexToInt(PALETTE.BRICK_MID)));
+    card.on('pointerout', () => card.setFillStyle(hexToInt(PALETTE.SHADOW_SLATE)));
+    card.on('pointerdown', () => {
+      runManager.addUpgrade(up.id);
+      if (up.effects.maxHpFlat) {
+        run.hp = Math.min(run.maxHp, run.hp + up.effects.maxHpFlat);
+      }
+      sound.playSelectUpgrade();
+      container.destroy();
+      onPicked(up);
+    });
+
+    container.add([card, tagTxt, nameTxt, descTxt, stackTxt]);
+  });
+
+  return container;
+}
+
+export function showBuildPanelOverlay(
+  scene: Phaser.Scene,
+  onClose: () => void
+): Phaser.GameObjects.Container {
+  const run = runManager.run!;
+  const container = scene.add.container(0, 0).setDepth(220).setScrollFactor(0);
+  const bg = scene.add.rectangle(320, 180, 560, 290, hexToInt(PALETTE.INK_BLACK)).setStrokeStyle(2, hexToInt(PALETTE.GOLD_MID));
+  const weapon = WEAPONS[run.weaponId];
+  const title = makePixelText(scene, 320, 56, `构筑面板 · ${weapon.name}`, 15, PALETTE.LAMP_AMBER);
+
+  const s = run.stats;
+  const statLine = `伤害+${s.damageBonusPct}%  攻速+${s.attackSpeedPct}%  暴击${s.critChancePct}%  移速+${s.moveSpeedPct}%  吸血+${s.lifestealFlat}`;
+  const statTxt = makePixelText(scene, 320, 82, statLine, 10, PALETTE.SPIRIT_GLOW);
+
+  container.add([bg, title, statTxt]);
+
+  const entries = Object.entries(run.upgrades).filter(([, c]) => c > 0);
+  if (entries.length === 0) {
+    container.add(makePixelText(scene, 320, 172, '尚未获得构筑强化，击败本房敌人即可三选一！', 12, PALETTE.STONE_PALE));
+  } else {
+    entries.slice(0, 8).forEach(([id, count], idx) => {
+      const cfg = UPGRADES.find((u) => u.id === id);
+      if (!cfg) return;
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const x = 185 + col * 270;
+      const y = 118 + row * 40;
+      const itemBg = scene.add.rectangle(x, y, 246, 32, hexToInt(PALETTE.SHADOW_SLATE)).setStrokeStyle(1, hexToInt(PALETTE.BRICK_LIGHT));
+      const itemTxt = makePixelText(scene, x, y, `${cfg.name} x${count} - ${cfg.description.slice(0, 14)}`, 10, PALETTE.PAPER_CREAM);
+      container.add([itemBg, itemTxt]);
+    });
+  }
+
+  const closeBtn = makePixelButton(scene, 320, 296, 120, 28, '关闭 [TAB]', () => {
+    container.destroy();
+    onClose();
+  });
+  container.add([closeBtn.bg, closeBtn.text]);
+  return container;
+}
+
+export function showPauseOverlay(
+  scene: Phaser.Scene,
+  actions: {
+    onResume: () => void;
+    onOpenBuild: () => void;
+    onRestart: () => void;
+    onMainMenu: () => void;
+  }
+): Phaser.GameObjects.Container {
+  const container = scene.add.container(0, 0).setDepth(210).setScrollFactor(0);
+  const bg = scene.add.rectangle(320, 180, 320, 250, hexToInt(PALETTE.NIGHT_INDIGO)).setStrokeStyle(2, hexToInt(PALETTE.LAMP_AMBER));
+  const title = makePixelText(scene, 320, 82, '夜巡暂停', 16, PALETTE.LAMP_AMBER);
+  container.add([bg, title]);
+
+  const b1 = makePixelButton(scene, 320, 124, 180, 30, '继续夜巡 [ESC]', () => {
+    container.destroy();
+    actions.onResume();
+  });
+  const b2 = makePixelButton(scene, 320, 162, 180, 30, '查看构筑 [TAB]', () => {
+    container.destroy();
+    actions.onOpenBuild();
+  });
+  const b3 = makePixelButton(scene, 320, 200, 180, 30, '重开本局', () => {
+    container.destroy();
+    actions.onRestart();
+  });
+  const b4 = makePixelButton(scene, 320, 238, 180, 30, '返回主菜单', () => {
+    container.destroy();
+    actions.onMainMenu();
+  });
+
+  container.add([b1.bg, b1.text, b2.bg, b2.text, b3.bg, b3.text, b4.bg, b4.text]);
+  return container;
+}
