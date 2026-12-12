@@ -6,7 +6,9 @@ import { WEAPONS } from '../data/weapons';
 import { sound } from '../systems/audio';
 import { showBuildPanelOverlay, showPauseOverlay, showUpgradeDraftOverlay } from '../systems/battleOverlays';
 import { calculateDamage, getAttackCooldownMs, getSkillCooldownMs } from '../systems/combat';
-import { destroyEnemyEntity, EnemyEntity, spawnEnemyEntity, updateEnemyEntity } from '../systems/enemyAI';
+import { destroyEnemyEntity, EnemyEntity, enemyTexKey, spawnEnemyEntity, updateEnemyEntity } from '../systems/enemyAI';
+import { PixelText } from '../systems/pixelFont';
+import { drawLayeredRoom } from '../systems/roomArt';
 import { runManager } from '../systems/runState';
 import { TouchControls } from '../systems/touchControls';
 import { addMuteButton, makePixelButton, makePixelText } from '../systems/uiHelpers';
@@ -56,17 +58,20 @@ export class BattleScene extends Phaser.Scene {
   private blockTimerMs = 0;
   private invulnTimerMs = 0;
   private hitstopMs = 0;
+  private rollAfterimageMs = 0;
+  private wasOnGround = true;
   private roomCleared = false;
   private paused = false;
   private overlay?: Phaser.GameObjects.Container;
 
   // HUD 元素
   private hpFill!: Phaser.GameObjects.Rectangle;
-  private hpText!: Phaser.GameObjects.Text;
-  private skillText!: Phaser.GameObjects.Text;
-  private rollText!: Phaser.GameObjects.Text;
-  private coinText!: Phaser.GameObjects.Text;
-  private bannerText!: Phaser.GameObjects.Text;
+  private hpText!: PixelText;
+  private skillText!: PixelText;
+  private rollText!: PixelText;
+  private coinText!: PixelText;
+  private bannerBg!: Phaser.GameObjects.Rectangle;
+  private bannerText!: PixelText;
 
   constructor() {
     super('BattleScene');
@@ -87,15 +92,15 @@ export class BattleScene extends Phaser.Scene {
     this.hitstopMs = 0;
     this.invulnTimerMs = 0;
     this.rollTimerMs = 0;
+    this.rollAfterimageMs = 0;
+    this.wasOnGround = true;
     this.blockTimerMs = 0;
 
     const node = runManager.getCurrentNode()!;
     const room = ROOM_TEMPLATES[node.roomTheme];
 
-    // 背景与主题色块（纯调色板实色）
-    this.add.rectangle(320, 180, 640, 360, hexToInt(room.skyColor));
-    this.add.rectangle(320, 210, 640, 220, hexToInt(room.wallColor));
-    this.drawRoomDecor(room.id, room.accentColor);
+    // 分层主题背景、平台支撑与像素杂物（纯调色板实色）
+    drawLayeredRoom(this, room);
 
     // 平台碰撞组
     this.platforms = this.physics.add.staticGroup();
@@ -107,17 +112,18 @@ export class BattleScene extends Phaser.Scene {
         for (let ty = p.y; ty < p.y + p.h; ty += 16) {
           const tex = p.oneWay ? 'tile_platform' : 'tile_brick';
           const tile = group.create(tx + 8, ty + 8, tex) as Phaser.Physics.Arcade.Sprite;
+          tile.setDepth(10);
           tile.refreshBody();
           if (p.oneWay) break;
         }
       }
     });
 
-    // 玩家 (36x58)
+    // 玩家 (48x64)
     this.player = this.physics.add.sprite(room.playerSpawn.x, room.playerSpawn.y, 'player_idle_0');
     this.player.setCollideWorldBounds(true).setDepth(30);
     const pBody = this.player.body as Phaser.Physics.Arcade.Body;
-    pBody.setSize(22, 54).setOffset(7, 4);
+    pBody.setSize(22, 60).setOffset(13, 4);
 
     this.physics.add.collider(this.player, this.platforms);
     this.physics.add.collider(
@@ -158,26 +164,6 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  private drawRoomDecor(theme: string, accent: string): void {
-    const accentInt = hexToInt(accent);
-    // 主题背景轮廓（无 alpha，纯色）
-    if (theme === 'alley' || theme === 'back_alley') {
-      this.add.rectangle(160, 190, 6, 200, hexToInt(PALETTE.STONE_PALE));
-      this.add.rectangle(160, 96, 18, 8, accentInt);
-      this.add.rectangle(480, 190, 6, 200, hexToInt(PALETTE.STONE_PALE));
-      this.add.rectangle(480, 96, 18, 8, accentInt);
-    } else if (theme === 'market') {
-      this.add.rectangle(152, 224, 128, 12, accentInt);
-      this.add.rectangle(488, 224, 128, 12, accentInt);
-    } else if (theme === 'shrine' || theme === 'boss_altar') {
-      this.add.rectangle(96, 180, 18, 220, hexToInt(PALETTE.CRIMSON_DARK));
-      this.add.rectangle(544, 180, 18, 220, hexToInt(PALETTE.CRIMSON_DARK));
-      this.add.rectangle(320, 130, 64, 40, hexToInt(PALETTE.WOOD_DARK)).setStrokeStyle(2, accentInt);
-    } else if (theme === 'rooftop') {
-      this.add.circle(540, 66, 20, hexToInt(PALETTE.PAPER_CREAM));
-    }
-  }
-
   private spawnRoomProp(type: PropType, x: number, y: number): void {
     const tex =
       type === 'oil_barrel'
@@ -200,6 +186,7 @@ export class BattleScene extends Phaser.Scene {
       const boss = spawnEnemyEntity(this, 'boss_nightmare', 480, 250, layer, false);
       this.bindEnemyPhysics(boss);
       this.enemies.push(boss);
+      this.spawnEntryTelegraph(480, 250);
       return;
     }
 
@@ -215,7 +202,17 @@ export class BattleScene extends Phaser.Scene {
       const e = spawnEnemyEntity(this, enemyId, pt.x, pt.y, layer, isElite, affix);
       this.bindEnemyPhysics(e);
       this.enemies.push(e);
+      this.spawnEntryTelegraph(pt.x, pt.y);
     }
+  }
+
+  private spawnEntryTelegraph(x: number, y: number): void {
+    const marker = this.add.rectangle(x, y - 34, 14, 14, hexToInt(PALETTE.VERMILION)).setStrokeStyle(2, hexToInt(PALETTE.LAMP_AMBER)).setDepth(55);
+    const bang = makePixelText(this, x, y - 34, '!', 12, PALETTE.BONE_WHITE).setDepth(56);
+    this.time.delayedCall(650, () => {
+      marker.destroy();
+      bang.destroy();
+    });
   }
 
   private bindEnemyPhysics(e: EnemyEntity): void {
@@ -272,19 +269,30 @@ export class BattleScene extends Phaser.Scene {
 
     const buildBtn = makePixelButton(this, 492, 18, 52, 22, '构筑', () => this.openBuildOverlay(), { fontSize: 10 });
     buildBtn.bg.setDepth(105);
+    buildBtn.bevel.setDepth(106);
     buildBtn.text.setDepth(106);
     const pauseBtn = makePixelButton(this, 548, 18, 52, 22, '暂停', () => this.togglePause(), { fontSize: 10 });
     pauseBtn.bg.setDepth(105);
+    pauseBtn.bevel.setDepth(106);
     pauseBtn.text.setDepth(106);
     addMuteButton(this, 606, 18);
 
+    this.bannerBg = this.add
+      .rectangle(320, 62, 340, 22, hexToInt(PALETTE.INK_BLACK))
+      .setStrokeStyle(1, hexToInt(PALETTE.GOLD_MID))
+      .setDepth(114)
+      .setVisible(false);
     this.bannerText = makePixelText(this, 320, 62, '', 13, PALETTE.LAMP_AMBER).setDepth(115);
   }
 
   private showBanner(msg: string, color: string): void {
+    this.bannerBg.setVisible(true).setStrokeStyle(1, hexToInt(color));
     this.bannerText.setText(msg).setColor(color);
     this.time.delayedCall(2000, () => {
-      if (this.bannerText.active) this.bannerText.setText('');
+      if (this.bannerText.active) {
+        this.bannerText.setText('');
+        this.bannerBg.setVisible(false);
+      }
     });
   }
 
@@ -339,6 +347,7 @@ export class BattleScene extends Phaser.Scene {
     this.comboResetMs = Math.max(0, this.comboResetMs - dt);
     if (this.comboResetMs === 0) this.comboStep = 0;
     this.rollTimerMs = Math.max(0, this.rollTimerMs - dt);
+    this.rollAfterimageMs = Math.max(0, this.rollAfterimageMs - dt);
     this.rollCooldownMs = Math.max(0, this.rollCooldownMs - dt);
     this.skillCooldownMs = Math.max(0, this.skillCooldownMs - dt);
     this.blockTimerMs = Math.max(0, this.blockTimerMs - dt);
@@ -349,7 +358,14 @@ export class BattleScene extends Phaser.Scene {
     const run = runManager.run!;
     const body = this.player.body as Phaser.Physics.Arcade.Body;
     const onGround = body.blocked.down || body.touching.down;
-    if (onGround) this.coyoteTimerMs = 100;
+    if (onGround) {
+      if (!this.wasOnGround) {
+        // 落地灰尘
+        this.spawnDustPuff(this.player.x, this.player.y + 30, PALETTE.STONE_PALE, 4);
+      }
+      this.coyoteTimerMs = 100;
+    }
+    this.wasOnGround = onGround;
 
     const leftDown = this.keys.A.isDown || this.keys.LEFT.isDown || this.touch.state.left;
     const rightDown = this.keys.D.isDown || this.keys.RIGHT.isDown || this.touch.state.right;
@@ -385,6 +401,7 @@ export class BattleScene extends Phaser.Scene {
     // 翻滚：可取消攻击后摇
     if (rollJust && this.rollCooldownMs <= 0 && this.rollTimerMs <= 0) {
       this.rollTimerMs = 260;
+      this.rollAfterimageMs = 0;
       this.rollCooldownMs = 650;
       this.invulnTimerMs = Math.max(this.invulnTimerMs, 320);
       this.attackAnimMs = 0;
@@ -392,7 +409,18 @@ export class BattleScene extends Phaser.Scene {
       else if (rightDown) this.facing = 1;
       body.setVelocityX(this.facing * 320);
       sound.playRoll();
-      this.spawnSolidBurst(this.player.x, this.player.y + 20, PALETTE.PAPER_CREAM, 5);
+      this.spawnDustPuff(this.player.x, this.player.y + 28, PALETTE.PAPER_CREAM, 5);
+    }
+
+    if (this.rollTimerMs > 0 && this.rollAfterimageMs <= 0) {
+      this.rollAfterimageMs = 55;
+      const ghost = this.add
+        .rectangle(Math.round(this.player.x), Math.round(this.player.y + 8), 22, 24, hexToInt(PALETTE.ROBE_MID))
+        .setDepth(29);
+      this.time.delayedCall(65, () => {
+        if (ghost.active) ghost.setFillStyle(hexToInt(PALETTE.NIGHT_INDIGO)).setSize(16, 18);
+      });
+      this.time.delayedCall(120, () => ghost.destroy());
     }
 
     if (this.rollTimerMs <= 0) {
@@ -414,6 +442,7 @@ export class BattleScene extends Phaser.Scene {
       this.jumpBufferMs = 0;
       this.coyoteTimerMs = 0;
       sound.playJump();
+      this.spawnDustPuff(this.player.x, this.player.y + 30, PALETTE.PAPER_CREAM, 4);
     }
     if (!jumpHeld && body.velocity.y < -150) {
       body.setVelocityY(body.velocity.y * 0.65);
@@ -464,12 +493,22 @@ export class BattleScene extends Phaser.Scene {
       return;
     }
 
-    // 近战或音波攻击判定
+    // 近战或音波攻击判定 + 逐帧展开刀光弧
     const hitX = run.weaponId === 'soul_bell' ? this.player.x : this.player.x + this.facing * (weapon.range * 0.55);
     const slashW = run.weaponId === 'soul_bell' ? weapon.range * 2 : weapon.range;
-    const slashColor = isCrit ? PALETTE.LAMP_AMBER : PALETTE.BONE_WHITE;
-    const slashRect = this.add.rectangle(hitX, this.player.y - 4, slashW, 30, hexToInt(slashColor)).setDepth(35);
-    this.time.delayedCall(75, () => slashRect.destroy());
+    if (run.weaponId === 'soul_bell') {
+      const ring = this.add.rectangle(hitX, this.player.y, slashW, 34, hexToInt(PALETTE.SPIRIT_GLOW)).setDepth(35);
+      this.time.delayedCall(90, () => ring.destroy());
+    } else {
+      const prefix = isCrit ? 'slash_crit' : 'slash_arc';
+      const arc = this.add
+        .image(Math.round(this.player.x + this.facing * 26), Math.round(this.player.y - 4), `${prefix}_0`)
+        .setFlipX(this.facing < 0)
+        .setDepth(35);
+      this.time.delayedCall(35, () => arc.active && arc.setTexture(`${prefix}_1`));
+      this.time.delayedCall(75, () => arc.active && arc.setTexture(`${prefix}_2`));
+      this.time.delayedCall(120, () => arc.destroy());
+    }
 
     let hitAny = false;
     for (const e of [...this.enemies]) {
@@ -587,7 +626,8 @@ export class BattleScene extends Phaser.Scene {
     if (this.rollTimerMs > 0) {
       this.player.setTexture('player_roll');
     } else if (this.attackAnimMs > 0) {
-      this.player.setTexture(this.comboStep % 2 === 1 ? 'player_atk_0' : 'player_atk_1');
+      const atkIdx = (this.comboStep - 1) % 3;
+      this.player.setTexture(`player_atk_${atkIdx}`);
     } else if (!onGround) {
       this.player.setTexture('player_jump');
     } else if (Math.abs(body.velocity.x) > 10) {
@@ -651,10 +691,13 @@ export class BattleScene extends Phaser.Scene {
     body.setVelocity(kbX * kbMult, kbY * kbMult);
     e.state = 'hurt';
     e.stateTimerMs = 150;
-    e.sprite.setTexture(`${e.id}_hurt`);
+    e.sprite.setTexture(enemyTexKey(e, 'hurt'));
 
-    this.showFloatingText(e.sprite.x, e.sprite.y - 24, isCrit ? `${damage}!` : `${damage}`, isCrit ? PALETTE.LAMP_AMBER : PALETTE.BONE_WHITE);
-    this.spawnSolidBurst(e.sprite.x, e.sprite.y, isCrit ? PALETTE.LAMP_AMBER : PALETTE.VERMILION, 6);
+    // 受击闪红分级 + 微震 + 命中火花粒子 + 伤害数字跳动
+    this.spawnSteppedHurtFlash(e.sprite.x, e.sprite.y, e.config.width, e.config.height);
+    this.cameras.main.shake(isCrit ? 110 : 65, isCrit ? 0.008 : 0.004);
+    this.showFloatingText(e.sprite.x, e.sprite.y - Math.round(e.config.height / 2) - 8, isCrit ? `${damage}!` : `${damage}`, isCrit ? PALETTE.LAMP_AMBER : PALETTE.BONE_WHITE);
+    this.spawnSolidBurst(e.sprite.x, e.sprite.y, isCrit ? PALETTE.LAMP_AMBER : PALETTE.EMBER_ORANGE, isCrit ? 10 : 7);
 
     // 精英阴刺词缀反伤
     if (isMelee && e.isElite && e.affix === 'thorns') {
@@ -669,7 +712,9 @@ export class BattleScene extends Phaser.Scene {
       if (run.stats.lifestealFlat > 0) {
         run.hp = Math.min(run.maxHp, run.hp + run.stats.lifestealFlat);
       }
-      this.spawnSolidBurst(e.sprite.x, e.sprite.y, PALETTE.SPIRIT_GLOW, 10);
+      this.cameras.main.shake(140, 0.01);
+      this.spawnSolidBurst(e.sprite.x, e.sprite.y, PALETTE.SPIRIT_GLOW, 14);
+      this.spawnSolidBurst(e.sprite.x, e.sprite.y - 8, PALETTE.LAMP_AMBER, 6);
       destroyEnemyEntity(e);
       this.enemies = this.enemies.filter((item) => item !== e);
       this.checkRoomClear();
@@ -821,7 +866,19 @@ export class BattleScene extends Phaser.Scene {
       return;
     }
 
-    this.time.delayedCall(380, () => {
+    // 清房提示与出口指引箭头
+    this.showBanner('清房成功 · 请向右前方撤离 ▶', PALETTE.SPIRIT_GLOW);
+    const exitArrow = this.add.image(592, 268, 'ui_exit_arrow').setDepth(90);
+    this.tweens.add({
+      targets: exitArrow,
+      x: 604,
+      duration: 240,
+      yoyo: true,
+      repeat: 1,
+    });
+
+    this.time.delayedCall(450, () => {
+      exitArrow.destroy();
       this.overlay = showUpgradeDraftOverlay(this, () => {
         this.overlay = undefined;
         this.scene.start('MapScene');
@@ -829,17 +886,45 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
-  private spawnSolidBurst(x: number, y: number, color: string, count: number): void {
+  private spawnSteppedHurtFlash(x: number, y: number, w: number, h: number): void {
+    const flash = this.add
+      .rectangle(Math.round(x), Math.round(y), Math.max(18, w - 8), Math.max(24, h - 8), hexToInt(PALETTE.VERMILION))
+      .setDepth(42);
+    this.time.delayedCall(45, () => {
+      if (flash.active) flash.setFillStyle(hexToInt(PALETTE.CRIMSON_DARK)).setSize(Math.max(12, w - 16), Math.max(16, h - 16));
+    });
+    this.time.delayedCall(95, () => flash.destroy());
+  }
+
+  private spawnDustPuff(x: number, y: number, color: string, count: number): void {
     const col = hexToInt(color);
     for (let i = 0; i < count; i++) {
       const size = i % 2 === 0 ? 4 : 3;
-      const dot = this.add.rectangle(x, y, size, size, col).setDepth(45);
-      const vx = (Math.random() - 0.5) * 140;
-      const vy = (Math.random() - 0.8) * 140;
+      const dx = (i - (count - 1) / 2) * 7;
+      const puff = this.add.rectangle(Math.round(x + dx), Math.round(y), size, size, col).setDepth(34);
+      this.tweens.add({
+        targets: puff,
+        x: Math.round(x + dx * 2),
+        y: Math.round(y - 6 - (i % 3) * 3),
+        scaleX: 0,
+        scaleY: 0,
+        duration: 180,
+        onComplete: () => puff.destroy(),
+      });
+    }
+  }
+
+  private spawnSolidBurst(x: number, y: number, color: string, count: number): void {
+    const colors = [hexToInt(PALETTE.BONE_WHITE), hexToInt(color), hexToInt(PALETTE.VERMILION)];
+    for (let i = 0; i < count; i++) {
+      const size = i % 3 === 0 ? 5 : 3;
+      const dot = this.add.rectangle(Math.round(x), Math.round(y), size, size, colors[i % colors.length]).setDepth(45);
+      const vx = (Math.random() - 0.5) * 160;
+      const vy = (Math.random() - 0.85) * 150;
       this.tweens.add({
         targets: dot,
-        x: x + vx * 0.35,
-        y: y + vy * 0.35,
+        x: Math.round(x + vx * 0.36),
+        y: Math.round(y + vy * 0.36),
         scaleX: 0,
         scaleY: 0,
         duration: 240,
@@ -852,9 +937,18 @@ export class BattleScene extends Phaser.Scene {
     const t = makePixelText(this, x, y, text, 12, color).setDepth(80);
     this.tweens.add({
       targets: t,
-      y: y - 22,
-      duration: 420,
-      onComplete: () => t.destroy(),
+      y: Math.round(y - 16),
+      duration: 140,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        if (!t.active) return;
+        this.tweens.add({
+          targets: t,
+          y: Math.round(y - 28),
+          duration: 240,
+          onComplete: () => t.destroy(),
+        });
+      },
     });
   }
 

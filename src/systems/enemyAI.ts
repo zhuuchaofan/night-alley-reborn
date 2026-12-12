@@ -3,6 +3,7 @@ import { ELITE_AFFIXES, ENEMIES } from '../data/enemies';
 import { hexToInt, PALETTE } from '../data/palette';
 import { EliteAffixId, EnemyConfig, EnemyId } from '../types';
 import { calculateEnemyScale } from './combat';
+import { PixelText } from './pixelFont';
 import { makePixelText } from './uiHelpers';
 
 export type EnemyAIState = 'patrol' | 'windup' | 'attack' | 'cooldown' | 'hurt';
@@ -23,9 +24,17 @@ export interface EnemyEntity {
   facing: number;
   hpBarBg: Phaser.GameObjects.Rectangle;
   hpBarFill: Phaser.GameObjects.Rectangle;
-  telegraphTag: Phaser.GameObjects.Text;
-  affixTag?: Phaser.GameObjects.Text;
+  telegraphTag: PixelText;
+  affixTag?: PixelText;
+  affixAura?: Phaser.GameObjects.Rectangle;
   wispAuraTimerMs: number;
+}
+
+export function enemyTexKey(e: EnemyEntity, state: 'idle' | 'windup' | 'atk' | 'hurt'): string {
+  if (e.isBoss && e.bossPhase === 2) {
+    return `boss_nightmare_p2_${state}`;
+  }
+  return `${e.id}_${state}`;
 }
 
 export interface EnemyAICallbacks {
@@ -55,14 +64,14 @@ export function spawnEnemyEntity(
   const damage = Math.round(cfg.damage * scale.dmgMult);
 
   const sprite = scene.physics.add.sprite(x, y, `${id}_idle`);
-  sprite.setCollideWorldBounds(true);
+  sprite.setCollideWorldBounds(true).setDepth(26);
   const body = sprite.body as Phaser.Physics.Arcade.Body;
-  body.setSize(cfg.width - 4, cfg.height - 2);
+  body.setSize(cfg.width - 8, cfg.height - 2).setOffset(4, 2);
   if (id === 'paper_lantern') {
     body.setAllowGravity(false);
   }
 
-  const barW = isBoss ? 68 : 36;
+  const barW = isBoss ? 84 : 40;
   const hpBarBg = scene.add.rectangle(x, y - cfg.height / 2 - 10, barW, 5, hexToInt(PALETTE.INK_BLACK)).setDepth(50);
   const hpBarFill = scene.add
     .rectangle(x - barW / 2 + 1, y - cfg.height / 2 - 10, barW - 2, 3, hexToInt(isBoss ? PALETTE.ELITE_VIOLET : PALETTE.VERMILION))
@@ -70,16 +79,29 @@ export function spawnEnemyEntity(
     .setDepth(51);
 
   const telegraphTag = makePixelText(scene, x, y - cfg.height / 2 - 22, '', 11, PALETTE.LAMP_AMBER).setDepth(52);
-  let affixTag: Phaser.GameObjects.Text | undefined;
+  let affixTag: PixelText | undefined;
+  let affixAura: Phaser.GameObjects.Rectangle | undefined;
   if (isElite && affix) {
+    const affixCol =
+      affix === 'frenzy'
+        ? PALETTE.VERMILION
+        : affix === 'thorns'
+          ? PALETTE.ELITE_VIOLET
+          : affix === 'wisp_aura'
+            ? PALETTE.SPIRIT_GLOW
+            : PALETTE.LAMP_AMBER;
     affixTag = makePixelText(
       scene,
       x,
       y - cfg.height / 2 - 22,
       `[${ELITE_AFFIXES[affix].name}]`,
       10,
-      PALETTE.ELITE_VIOLET
+      affixCol
     ).setDepth(52);
+    affixAura = scene.add
+      .rectangle(x, y, cfg.width + 4, cfg.height + 4)
+      .setStrokeStyle(1, hexToInt(affixCol))
+      .setDepth(25);
   }
 
   return {
@@ -100,6 +122,7 @@ export function spawnEnemyEntity(
     hpBarFill,
     telegraphTag,
     affixTag,
+    affixAura,
     wispAuraTimerMs: 2200,
   };
 }
@@ -118,14 +141,17 @@ export function updateEnemyEntity(
   const dist = Math.hypot(dx, dy);
 
   // 更新头顶血条与标签位置
-  const barW = e.isBoss ? 68 : 36;
+  const barW = e.isBoss ? 84 : 40;
   const topY = e.sprite.y - e.config.height / 2 - 10;
   e.hpBarBg.setPosition(Math.round(e.sprite.x), Math.round(topY));
   e.hpBarFill.setPosition(Math.round(e.sprite.x - barW / 2 + 1), Math.round(topY));
   e.hpBarFill.width = Math.max(0, Math.round(((barW - 2) * e.hp) / e.maxHp));
   e.telegraphTag.setPosition(Math.round(e.sprite.x), Math.round(topY - 12));
   if (e.affixTag) {
-    e.affixTag.setPosition(Math.round(e.sprite.x), Math.round(topY - 22));
+    e.affixTag.setPosition(Math.round(e.sprite.x), Math.round(topY - 24));
+  }
+  if (e.affixAura) {
+    e.affixAura.setPosition(Math.round(e.sprite.x), Math.round(e.sprite.y));
   }
 
   // Boss 二阶段检测
@@ -152,7 +178,7 @@ export function updateEnemyEntity(
   if (e.state === 'hurt') {
     if (e.stateTimerMs <= 0) {
       e.state = 'patrol';
-      e.sprite.setTexture(`${e.id}_idle`);
+      e.sprite.setTexture(enemyTexKey(e, 'idle'));
     }
     return;
   }
@@ -163,7 +189,7 @@ export function updateEnemyEntity(
     if (e.stateTimerMs <= 0) {
       e.state = 'attack';
       e.stateTimerMs = e.config.attackDurationMs;
-      e.sprite.setTexture(`${e.id}_atk`);
+      e.sprite.setTexture(enemyTexKey(e, 'atk'));
       e.telegraphTag.setText('');
       performEnemyAttack(e, dx, dy, cb);
     }
@@ -179,7 +205,7 @@ export function updateEnemyEntity(
     if (e.stateTimerMs <= 0) {
       e.state = 'cooldown';
       e.stateTimerMs = Math.round(e.config.cooldownMs * windupMult);
-      e.sprite.setTexture(`${e.id}_idle`);
+      e.sprite.setTexture(enemyTexKey(e, 'idle'));
       body.setVelocityX(0);
     }
     return;
@@ -201,7 +227,7 @@ export function updateEnemyEntity(
   if (dist <= e.config.attackRange) {
     e.state = 'windup';
     e.stateTimerMs = Math.round(e.config.windupMs * windupMult);
-    e.sprite.setTexture(`${e.id}_windup`);
+    e.sprite.setTexture(enemyTexKey(e, 'windup'));
     e.telegraphTag.setText(e.isBoss ? '! 杀招蓄力 !' : '! 蓄力 !');
     body.setVelocityX(0);
     return;
@@ -254,5 +280,6 @@ export function destroyEnemyEntity(e: EnemyEntity): void {
   e.hpBarFill.destroy();
   e.telegraphTag.destroy();
   e.affixTag?.destroy();
+  e.affixAura?.destroy();
   e.sprite.destroy();
 }

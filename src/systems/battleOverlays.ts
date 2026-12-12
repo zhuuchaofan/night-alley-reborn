@@ -31,7 +31,7 @@ export function showUpgradeDraftOverlay(
   );
   container.add([backdrop, panel, title, sub]);
 
-  if (choices.length === 0) {
+    if (choices.length === 0) {
     const emptyTxt = makePixelText(scene, 320, 170, '构筑已满！额外获得 25 铜钱与 20 生命', 12, PALETTE.SPIRIT_GLOW);
     const btn = makePixelButton(scene, 320, 236, 160, 34, '收下并继续', () => {
       run.coins += 25;
@@ -49,7 +49,7 @@ export function showUpgradeDraftOverlay(
         effects: {},
       });
     });
-    container.add([emptyTxt, btn.bg, btn.text]);
+    container.add([emptyTxt, btn.bg, btn.bevel, btn.text]);
     return container;
   }
 
@@ -71,26 +71,29 @@ export function showUpgradeDraftOverlay(
       .setStrokeStyle(2, hexToInt(borderCol))
       .setInteractive({ useHandCursor: true });
 
+    // 稀有度内框高光条与武器流派图标
+    const topStrip = scene.add.rectangle(cx, cy - 88, cardW - 6, 4, hexToInt(borderCol));
+    const iconBg = scene.add.rectangle(cx, cy - 62, 26, 26, hexToInt(PALETTE.INK_BLACK)).setStrokeStyle(1, hexToInt(borderCol));
+    const icon = scene.add.image(cx, cy - 62, `icon_${up.weaponTag}`);
+
     const tagStr = up.weaponTag === 'all' ? '[通用]' : `[${WEAPONS[up.weaponTag].name}]`;
     const rarityStr = up.rarity === 'legendary' ? '传世' : up.rarity === 'rare' ? '精良' : '寻常';
-    const tagTxt = makePixelText(scene, cx, cy - 72, `${tagStr} ${rarityStr}`, 10, borderCol);
-    const nameTxt = makePixelText(scene, cx, cy - 44, up.name, 13, PALETTE.BONE_WHITE);
-    const descTxt = scene.add
-      .text(cx, cy + 8, up.description, {
-        fontFamily: '"Courier New", Courier, monospace',
-        fontSize: '11px',
-        color: PALETTE.PAPER_CREAM,
-        align: 'center',
-        wordWrap: { width: 152 },
-      })
-      .setOrigin(0.5)
-      .setResolution(1);
+    const tagTxt = makePixelText(scene, cx, cy - 38, `${tagStr} ${rarityStr}`, 10, borderCol);
+    const nameTxt = makePixelText(scene, cx, cy - 18, up.name, 13, PALETTE.BONE_WHITE);
+    const descTxt = makePixelText(scene, cx, cy + 22, up.description, 11, PALETTE.PAPER_CREAM, 0.5, 0.5, {
+      wordWrapWidth: 152,
+      align: 'center',
+    });
 
     const stacks = run.upgrades[up.id] ?? 0;
-    const stackTxt = makePixelText(scene, cx, cy + 68, `层数 ${stacks}/${up.maxStacks}`, 10, PALETTE.SPIRIT_GLOW);
+    const stackTxt = makePixelText(scene, cx, cy + 72, `层数 ${stacks}/${up.maxStacks}`, 10, PALETTE.SPIRIT_GLOW);
 
-    card.on('pointerover', () => card.setFillStyle(hexToInt(PALETTE.BRICK_MID)));
-    card.on('pointerout', () => card.setFillStyle(hexToInt(PALETTE.SHADOW_SLATE)));
+    card.on('pointerover', () => {
+      card.setFillStyle(hexToInt(PALETTE.BRICK_MID)).setStrokeStyle(2, hexToInt(PALETTE.LAMP_AMBER));
+    });
+    card.on('pointerout', () => {
+      card.setFillStyle(hexToInt(PALETTE.SHADOW_SLATE)).setStrokeStyle(2, hexToInt(borderCol));
+    });
     card.on('pointerdown', () => {
       runManager.addUpgrade(up.id);
       if (up.effects.maxHpFlat) {
@@ -101,7 +104,7 @@ export function showUpgradeDraftOverlay(
       onPicked(up);
     });
 
-    container.add([card, tagTxt, nameTxt, descTxt, stackTxt]);
+    container.add([card, topStrip, iconBg, icon, tagTxt, nameTxt, descTxt, stackTxt]);
   });
 
   return container;
@@ -144,7 +147,7 @@ export function showBuildPanelOverlay(
     container.destroy();
     onClose();
   });
-  container.add([closeBtn.bg, closeBtn.text]);
+  container.add([closeBtn.bg, closeBtn.bevel, closeBtn.text]);
   return container;
 }
 
@@ -179,6 +182,6 @@ export function showPauseOverlay(
     actions.onMainMenu();
   });
 
-  container.add([b1.bg, b1.text, b2.bg, b2.text, b3.bg, b3.text, b4.bg, b4.text]);
+  container.add([b1.bg, b1.bevel, b1.text, b2.bg, b2.bevel, b2.text, b3.bg, b3.bevel, b3.text, b4.bg, b4.bevel, b4.text]);
   return container;
 }

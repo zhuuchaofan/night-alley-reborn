@@ -40,7 +40,8 @@ export class MapScene extends Phaser.Scene {
     }
 
     this.add.rectangle(320, 180, 640, 360, hexToInt(PALETTE.INK_BLACK));
-    makePixelText(this, 320, 24, '夜巷巡路图 · 选择下一处节点', 15, PALETTE.LAMP_AMBER);
+    this.add.rectangle(320, 186, 616, 250, hexToInt(PALETTE.NIGHT_INDIGO)).setStrokeStyle(1, hexToInt(PALETTE.BRICK_MID));
+    makePixelText(this, 320, 22, '夜巷巡路图 · 选择下一处节点', 15, PALETTE.LAMP_AMBER);
     makePixelText(
       this,
       320,
@@ -64,7 +65,7 @@ export class MapScene extends Phaser.Scene {
       layerCounts[n.layer] = (layerCounts[n.layer] ?? 0) + 1;
     });
 
-    // 先画连线
+    // 先画连线（可选路径发光双层线）
     const g = this.add.graphics();
     run.mapNodes.forEach((n) => {
       const p1 = getPos(n.layer, n.lane, layerCounts[n.layer]);
@@ -73,12 +74,19 @@ export class MapScene extends Phaser.Scene {
         if (!target) return;
         const p2 = getPos(target.layer, target.lane, layerCounts[target.layer]);
         const isActiveEdge = n.id === run.currentNodeId && selectable.has(target.id);
-        g.lineStyle(isActiveEdge ? 3 : 1, hexToInt(isActiveEdge ? PALETTE.LAMP_AMBER : PALETTE.BRICK_LIGHT));
-        g.lineBetween(p1.x, p1.y, p2.x, p2.y);
+        if (isActiveEdge) {
+          g.lineStyle(5, hexToInt(PALETTE.GOLD_DARK));
+          g.lineBetween(p1.x, p1.y, p2.x, p2.y);
+          g.lineStyle(2, hexToInt(PALETTE.LAMP_AMBER));
+          g.lineBetween(p1.x, p1.y, p2.x, p2.y);
+        } else {
+          g.lineStyle(1, hexToInt(PALETTE.BRICK_LIGHT));
+          g.lineBetween(p1.x, p1.y, p2.x, p2.y);
+        }
       });
     });
 
-    // 再画节点
+    // 再画节点（加图标底框与高亮角标）
     run.mapNodes.forEach((n) => {
       const count = layerCounts[n.layer];
       const { x, y } = getPos(n.layer, n.lane, count);
@@ -88,21 +96,29 @@ export class MapScene extends Phaser.Scene {
       const bgCol = n.visited ? PALETTE.BRICK_MID : isNext ? NODE_COLOR[n.type] : PALETTE.SHADOW_SLATE;
       const borderCol = isCurrent ? PALETTE.SPIRIT_GLOW : isNext ? PALETTE.LAMP_AMBER : PALETTE.STONE_PALE;
 
+      if (isNext) {
+        this.add.rectangle(x, y, 42, 42, hexToInt(PALETTE.GOLD_DARK));
+      }
+
       const box = this.add
         .rectangle(x, y, 36, 36, hexToInt(bgCol))
         .setStrokeStyle(isNext || isCurrent ? 2 : 1, hexToInt(borderCol));
 
-      makePixelText(this, x, y - 4, NODE_LABEL[n.type], 13, PALETTE.BONE_WHITE);
+      // 节点角标像素点
+      this.add.rectangle(x - 14, y - 14, 4, 4, hexToInt(borderCol));
+      this.add.rectangle(x + 14, y - 14, 4, 4, hexToInt(borderCol));
+
+      makePixelText(this, x, y - 5, NODE_LABEL[n.type], 13, PALETTE.BONE_WHITE);
       const hintShort = n.type === 'boss' ? '首领' : n.type === 'elite' ? '高阶' : n.type === 'shop' ? '商店' : n.type === 'rest' ? '回血' : n.type === 'event' ? '奇遇' : '强化';
-      makePixelText(this, x, y + 11, hintShort, 9, PALETTE.PAPER_CREAM);
+      makePixelText(this, x, y + 10, hintShort, 9, PALETTE.PAPER_CREAM);
 
       if (isNext) {
         box.setInteractive({ useHandCursor: true });
         box.on('pointerover', () => {
-          box.setFillStyle(hexToInt(PALETTE.EMBER_ORANGE));
+          box.setFillStyle(hexToInt(PALETTE.EMBER_ORANGE)).setStrokeStyle(2, hexToInt(PALETTE.BONE_WHITE));
         });
         box.on('pointerout', () => {
-          box.setFillStyle(hexToInt(bgCol));
+          box.setFillStyle(hexToInt(bgCol)).setStrokeStyle(2, hexToInt(borderCol));
         });
         box.on('pointerdown', () => {
           sound.playSelectUpgrade();

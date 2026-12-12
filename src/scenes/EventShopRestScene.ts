@@ -108,16 +108,10 @@ export class EventShopRestScene extends Phaser.Scene {
     const ev = ALLEY_EVENTS[run.currentLayer % ALLEY_EVENTS.length];
     makePixelText(this, 320, 68, `夜巷奇遇 · ${ev.title}`, 16, PALETTE.SPIRIT_GLOW);
 
-    this.add
-      .text(320, 122, ev.narrative, {
-        fontFamily: '"Courier New", Courier, monospace',
-        fontSize: '12px',
-        color: PALETTE.PAPER_CREAM,
-        align: 'center',
-        wordWrap: { width: 460 },
-      })
-      .setOrigin(0.5)
-      .setResolution(1);
+    makePixelText(this, 320, 122, ev.narrative, 12, PALETTE.PAPER_CREAM, 0.5, 0.5, {
+      wordWrapWidth: 460,
+      align: 'center',
+    });
 
     ev.choices.forEach((ch, idx) => {
       makePixelButton(this, 320, 192 + idx * 50, 360, 38, `${ch.label} — ${ch.description}`, () => {

@@ -20,32 +20,45 @@ export class MenuScene extends Phaser.Scene {
     sound.setMuted(runManager.meta.muted);
     generateAllPixelTextures(this);
 
-    // 夜空与1987老巷背景（严格使用调色板实色）
+    // 夜空与1987老巷分层背景（严格使用调色板实色）
     this.add.rectangle(320, 180, 640, 360, hexToInt(PALETTE.INK_BLACK));
     this.add.rectangle(320, 210, 640, 220, hexToInt(PALETTE.NIGHT_INDIGO));
-    // 远景屋檐剪影
-    this.add.rectangle(110, 140, 180, 120, hexToInt(PALETTE.ROOF_DARK));
-    this.add.rectangle(530, 130, 200, 140, hexToInt(PALETTE.ROOF_DARK));
+    // 月亮与远景屋檐剪影
+    this.add.rectangle(536, 68, 40, 40, hexToInt(PALETTE.SHADOW_SLATE));
+    this.add.rectangle(536, 68, 28, 28, hexToInt(PALETTE.PAPER_CREAM));
+    this.add.rectangle(104, 152, 190, 140, hexToInt(PALETTE.ROOF_DARK));
+    this.add.rectangle(104, 82, 202, 8, hexToInt(PALETTE.ROOF_LIGHT));
+    this.add.rectangle(536, 142, 200, 156, hexToInt(PALETTE.ROOF_DARK));
+    this.add.rectangle(536, 64, 212, 8, hexToInt(PALETTE.ROOF_LIGHT));
 
-    // 路灯与暖黄光斑（无 alpha 淡出，纯色分层像素矩形）
+    // 中景砖墙与灯笼暖光
+    this.add.rectangle(320, 272, 640, 80, hexToInt(PALETTE.SHADOW_SLATE));
     this.add.rectangle(116, 214, 6, 196, hexToInt(PALETTE.STONE_PALE));
-    this.add.rectangle(116, 118, 22, 8, hexToInt(PALETTE.GOLD_MID));
-    this.add.rectangle(116, 126, 12, 10, hexToInt(PALETTE.LAMP_AMBER));
+    this.add.rectangle(116, 118, 24, 8, hexToInt(PALETTE.WOOD_DARK));
+    this.add.rectangle(116, 128, 14, 14, hexToInt(PALETTE.CINNABAR));
+    this.add.rectangle(116, 128, 8, 8, hexToInt(PALETTE.LAMP_AMBER));
+    this.add.rectangle(524, 214, 6, 196, hexToInt(PALETTE.STONE_PALE));
+    this.add.rectangle(524, 128, 14, 14, hexToInt(PALETTE.CINNABAR));
+    this.add.rectangle(524, 128, 8, 8, hexToInt(PALETTE.LAMP_AMBER));
 
-    // 地面砖块
+    // 地面砖块与老巷道具
     for (let x = 0; x < 640; x += 16) {
       this.add.image(x + 8, 320, 'tile_brick');
       this.add.image(x + 8, 336, 'tile_brick');
       this.add.image(x + 8, 352, 'tile_brick');
     }
+    this.add.image(56, 299, 'decor_crate');
+    this.add.image(584, 298, 'decor_bicycle');
 
-    // 58px 守夜学徒与对峙游魂展示
-    this.add.image(156, 283, 'player_idle_0');
-    this.add.image(500, 286, 'wandering_spirit_idle').setFlipX(true);
+    // 64px 守夜学徒与对峙游魂展示
+    this.add.image(156, 280, 'player_idle_0');
+    this.add.image(500, 283, 'wandering_spirit_idle').setFlipX(true);
 
-    // 标题
-    makePixelText(this, 320, 62, '夜  巷  ·  1987', 28, PALETTE.LAMP_AMBER);
-    makePixelText(this, 320, 92, '守夜学徒 · 纯动作 Roguelite', 12, PALETTE.PAPER_CREAM);
+    // 标题牌匾与像素字效
+    this.add.rectangle(320, 64, 340, 54, hexToInt(PALETTE.NIGHT_INDIGO)).setStrokeStyle(2, hexToInt(PALETTE.GOLD_MID));
+    this.add.rectangle(320, 64, 332, 46, hexToInt(PALETTE.INK_BLACK)).setStrokeStyle(1, hexToInt(PALETTE.CINNABAR));
+    makePixelText(this, 320, 56, '夜  巷  ·  1987', 24, PALETTE.LAMP_AMBER);
+    makePixelText(this, 320, 80, '守夜学徒 · 纯动作 Roguelite', 12, PALETTE.PAPER_CREAM);
 
     // 局外香火统计
     makePixelText(
@@ -99,7 +112,7 @@ export class MenuScene extends Phaser.Scene {
       c.add(makePixelText(this, 320, 106 + i * 26, line, 11, PALETTE.PAPER_CREAM));
     });
     const closeBtn = makePixelButton(this, 320, 286, 120, 28, '关闭', () => this.closeModal());
-    c.add([closeBtn.bg, closeBtn.text]);
+    c.add([closeBtn.bg, closeBtn.bevel, closeBtn.text]);
     this.modal = c;
   }
 
@@ -118,7 +131,7 @@ export class MenuScene extends Phaser.Scene {
     });
 
     const closeBtn = makePixelButton(this, 320, 298, 120, 28, '关闭', () => this.closeModal());
-    c.add([closeBtn.bg, closeBtn.text]);
+    c.add([closeBtn.bg, closeBtn.bevel, closeBtn.text]);
     this.modal = c;
   }
 
@@ -189,7 +202,20 @@ export class MenuScene extends Phaser.Scene {
       this.closeModal();
       this.scene.restart();
     });
-    c.add([bellBtn.bg, bellBtn.text, hpBtn.bg, hpBtn.text, dmgBtn.bg, dmgBtn.text, closeBtn.bg, closeBtn.text]);
+    c.add([
+      bellBtn.bg,
+      bellBtn.bevel,
+      bellBtn.text,
+      hpBtn.bg,
+      hpBtn.bevel,
+      hpBtn.text,
+      dmgBtn.bg,
+      dmgBtn.bevel,
+      dmgBtn.text,
+      closeBtn.bg,
+      closeBtn.bevel,
+      closeBtn.text,
+    ]);
     this.modal = c;
   }
 }
